@@ -4,20 +4,29 @@
 
 ![octomap-rs vs C++ OctoMap](assets/demo_side_by_side.gif)
 
-> Replay interactively in 3D with [examples/rerun_side_by_side_demo.py](examples/rerun_side_by_side_demo.py).
+> 45-frame moving LiDAR corridor (`20k` rays/frame @ `8cm`), Apple Silicon arm64 (`-O3` vs `--release`). Replay in 3D with [examples/rerun_side_by_side_demo.py](examples/rerun_side_by_side_demo.py).
 
 ---
 
 ## Advantages
 
-- **8×–20× faster on 1 core**, **20×–60× faster on 8 cores**
+- **3×–15× faster on 1 core**, **14×–60× faster on 8 cores** (scales with ray length & resolution)
+- **Zero dropped LiDAR scans at 10–20 Hz** where C++ OctoMap falls behind and drops **50%–80%**
 - **40%–67% lower RAM** via cache-linear Morton `OctetBlock` storage
-- **100% compatible:** byte-for-byte `.bt`/`.ot` files, ROS 2 `octomap_msgs`, and `octomap_rs_server`
-- **Full mapping stack:** `OcTree`, `ColorOcTree`, `OcTreeStamped`, 3D ESDF + gradients, 2D Nav2 grid, `#![no_std]` core
+- **100% compatible:** byte-for-byte `.bt`/`.ot` files, ROS 2 `octomap_msgs`, `octomap_rs_server`, plus built-in 3D ESDF & 2D Nav2 grid
+
+**Real-sensor-rate replay** (`5cm`, real Freiburg Building 079 geometry, ROS 2 `BestEffort` queue-size-1 drop model):
+
+| LiDAR Stream | C++ OctoMap 1.10 (1c) | `octomap-rs` (1c) | `octomap-rs` (8c) |
+| :--- | :---: | :---: | :---: |
+| **32-beam @ 10 / 20 Hz** (`32k` rays) | `135 ms` · **50% / 68% dropped** | `46 ms` · **0% / 0% dropped** | `8.4 ms` · **0% / 0% dropped** |
+| **64-beam @ 10 / 20 Hz** (`65k` rays) | `236 ms` · **63% / 80% dropped** | `85 ms` · **0% / 50% dropped** | `15.2 ms` · **0% / 0% dropped** |
 
 ![Speedup vs C++ OctoMap 1.10](assets/benchmarks_overview.png)
 
 ![Memory Usage vs C++ OctoMap 1.10](assets/ram_overview.png)
+
+> Setup: Apple Silicon arm64, strictly sequential runs, upstream C++ OctoMap 1.10 (`-O3`, 1c) vs `octomap-rs` (`--release`, 1c & 8c) on real Freiburg datasets (`scan.dat`, `geb079.bt`) and standard robotics workloads.
 
 ![3D Octree, 3D ESDF, and 2D OccupancyGrid](assets/esdf_and_grid2d.gif)
 
