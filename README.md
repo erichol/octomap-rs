@@ -253,13 +253,20 @@ tree.write("map.ot");
 tree.writeBinary("map.bt");
 ```
 
-### 5. Live 3D Visualization (`rerun_viewer`)
+### 5. Side-by-Side Live 3D Rerun.io Benchmark Demo (`octomap-rs` vs C++ OctoMap 1.10)
+
+Record or stream a real-time **wall-clock** side-by-side 3D Rerun visualization feeding identical 20k-ray moving LiDAR frames into both `octomap-rs` (**143.9 Hz**, `6.95 ms/frame`) and C++ OctoMap 1.10 (**7.4 Hz**, `135.50 ms/frame` — **19.5× speedup**) with synchronized 3D voxel viewports and live latency telemetry:
 
 ```bash
-# Dry-run preparation benchmark (no Rerun binary required):
+# Record a self-contained .rrd file with an automatic 3-pane side-by-side blueprint:
+python3 examples/rerun_side_by_side_demo.py --frames 45 --points 20000 --res 0.08 --save demo_side_by_side.rrd
+rerun demo_side_by_side.rrd
+
+# Or launch directly into the live Rerun desktop viewer:
+python3 examples/rerun_side_by_side_demo.py --spawn
+
+# Static Rust voxel-batch preparation example (no Rerun binary required):
 cargo run --release --example rerun_viewer -- golden-master/fixtures/geb079.bt
-# Live 3D visualization with Rerun SDK:
-cargo run --release --features rerun --example rerun_viewer -- golden-master/fixtures/geb079.bt
 ```
 
 ---

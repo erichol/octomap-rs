@@ -9,6 +9,7 @@
 *.dylib
 *.dll
 *.pyd
+*.rrd
 .DS_Store
 *.swp
 /Cargo.lock
