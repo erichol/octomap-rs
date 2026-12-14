@@ -878,7 +878,14 @@ std::size_t align_of() {
 } // namespace cxxbridge1
 } // namespace rust
 
+#if __cplusplus >= 201402L
+#define CXX_DEFAULT_VALUE(value) = value
+#else
+#define CXX_DEFAULT_VALUE(value)
+#endif
+
 namespace octomap_rs {
+  struct LeafInfo;
   struct OcTreeRs;
   struct ColorOcTreeRs;
   struct EsdfGridRs;
@@ -886,6 +893,21 @@ namespace octomap_rs {
 }
 
 namespace octomap_rs {
+#ifndef CXXBRIDGE1_STRUCT_octomap_rs$LeafInfo
+#define CXXBRIDGE1_STRUCT_octomap_rs$LeafInfo
+// Leaf voxel descriptor returned by `collect_leaves` / `collect_leaves_bbx` for C++ iterators.
+struct LeafInfo final {
+  float x CXX_DEFAULT_VALUE(0);
+  float y CXX_DEFAULT_VALUE(0);
+  float z CXX_DEFAULT_VALUE(0);
+  float size CXX_DEFAULT_VALUE(0);
+  float log_odds CXX_DEFAULT_VALUE(0);
+  ::std::uint8_t depth CXX_DEFAULT_VALUE(0);
+
+  using IsRelocatable = ::std::true_type;
+};
+#endif // CXXBRIDGE1_STRUCT_octomap_rs$LeafInfo
+
 #ifndef CXXBRIDGE1_STRUCT_octomap_rs$OcTreeRs
 #define CXXBRIDGE1_STRUCT_octomap_rs$OcTreeRs
 struct OcTreeRs final : public ::rust::Opaque {
@@ -961,6 +983,55 @@ struct OcTreeRs final : public ::rust::Opaque {
   // Projects `[z_min, z_max]` over `[min_xy, max_xy]` into ROS 2 `nav_msgs/OccupancyGrid` bytes (`-1/0/100`).
   ::rust::Vec<::std::int8_t> to_occupancy_grid_2d(float z_min, float z_max, ::std::array<float, 2> min_xy, ::std::array<float, 2> max_xy, ::std::size_t &out_width, ::std::size_t &out_height, double &out_origin_x, double &out_origin_y) const noexcept;
 
+  // Sensor model probability parameters.
+  void set_occupancy_thres(double prob) noexcept;
+
+  double get_occupancy_thres() const noexcept;
+  void set_prob_hit(double prob) noexcept;
+  double get_prob_hit() const noexcept;
+  void set_prob_miss(double prob) noexcept;
+  double get_prob_miss() const noexcept;
+  void set_clamping_thres_min(double prob) noexcept;
+  double get_clamping_thres_min() const noexcept;
+  void set_clamping_thres_max(double prob) noexcept;
+  double get_clamping_thres_max() const noexcept;
+
+  // Workspace BBX clipping limits.
+  void use_bbx_limit(bool enable) noexcept;
+
+  bool bbx_set() const noexcept;
+  bool set_bbx_min(::std::array<float, 3> min_xyz) noexcept;
+  bool set_bbx_max(::std::array<float, 3> max_xyz) noexcept;
+  ::std::array<float, 3> get_bbx_min() const noexcept;
+  ::std::array<float, 3> get_bbx_max() const noexcept;
+  bool in_bbx(float x, float y, float z) const noexcept;
+
+  // Metric bounding box of all allocated leaves.
+  bool get_metric_bounds(::std::array<float, 3> &out_min, ::std::array<float, 3> &out_max) const noexcept;
+
+  // Additional voxel update/delete/maintenance methods.
+  bool update_node_log_odds(float x, float y, float z, float log_odds_update, bool lazy_eval) noexcept;
+
+  bool set_node_value(float x, float y, float z, float log_odds_value, bool lazy_eval) noexcept;
+  bool delete_node(float x, float y, float z) noexcept;
+  void to_max_likelihood() noexcept;
+
+  // Inserts rays individually without per-scan free-cell deduplication.
+  void insert_point_cloud_rays(::rust::Slice<float const> xyz, float ox, float oy, float oz, double max_range, bool lazy_eval) noexcept;
+
+  // Traces the 3D DDA ray from origin to end (excluding end), returning flat `[x, y, z, ...]`.
+  ::rust::Vec<float> compute_ray(float ox, float oy, float oz, float ex, float ey, float ez) const noexcept;
+
+  // Collects unknown voxel centers inside `[min_xyz, max_xyz]` at `depth` (`0` = max depth 16).
+  ::rust::Vec<float> get_unknown_leaf_centers(::std::array<float, 3> min_xyz, ::std::array<float, 3> max_xyz, ::std::uint8_t depth) const noexcept;
+
+  // Estimates outward unit surface normal(s) at `(x, y, z)` as flat `[nx, ny, nz, ...]`.
+  ::rust::Vec<float> get_normals(float x, float y, float z, bool unknown_status) const noexcept;
+
+  // Collects all leaves (or leaves overlapping `[min_xyz, max_xyz]`) for C++ `begin_leafs*` iteration.
+  ::rust::Vec<::octomap_rs::LeafInfo> collect_leaves() const noexcept;
+
+  ::rust::Vec<::octomap_rs::LeafInfo> collect_leaves_bbx(::std::array<float, 3> min_xyz, ::std::array<float, 3> max_xyz) const noexcept;
   ~OcTreeRs() = delete;
 
 private:
@@ -1079,6 +1150,13 @@ private:
   };
 };
 #endif // CXXBRIDGE1_STRUCT_octomap_rs$OcTreeStampedRs
+
+// Configures the global Rayon worker thread count (must be called before first parallel call).
+// Returns `true` if successfully set, `false` if the global pool was already initialized.
+bool set_num_threads(::std::size_t num_threads) noexcept;
+
+// Returns the active number of Rayon worker threads.
+::std::size_t current_num_threads() noexcept;
 
 // Creates a new empty `OcTreeRs` with the specified voxel `resolution` (meters).
 ::rust::Box<::octomap_rs::OcTreeRs> new_octree(double resolution) noexcept;

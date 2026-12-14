@@ -26,11 +26,28 @@ pub struct OcTreeStampedRs {
 #[allow(clippy::too_many_arguments)]
 #[cxx::bridge(namespace = "octomap_rs")]
 mod ffi {
+    /// Leaf voxel descriptor returned by `collect_leaves` / `collect_leaves_bbx` for C++ iterators.
+    struct LeafInfo {
+        x: f32,
+        y: f32,
+        z: f32,
+        size: f32,
+        log_odds: f32,
+        depth: u8,
+    }
+
     extern "Rust" {
         type OcTreeRs;
         type ColorOcTreeRs;
         type EsdfGridRs;
         type OcTreeStampedRs;
+
+        /// Configures the global Rayon worker thread count (must be called before first parallel call).
+        /// Returns `true` if successfully set, `false` if the global pool was already initialized.
+        fn set_num_threads(num_threads: usize) -> bool;
+
+        /// Returns the active number of Rayon worker threads.
+        fn current_num_threads() -> usize;
 
         // ---- OcTreeRs ----
 
@@ -173,6 +190,95 @@ mod ffi {
             out_origin_x: &mut f64,
             out_origin_y: &mut f64,
         ) -> Vec<i8>;
+
+        /// Sensor model probability parameters.
+        fn set_occupancy_thres(self: &mut OcTreeRs, prob: f64);
+        fn get_occupancy_thres(self: &OcTreeRs) -> f64;
+        fn set_prob_hit(self: &mut OcTreeRs, prob: f64);
+        fn get_prob_hit(self: &OcTreeRs) -> f64;
+        fn set_prob_miss(self: &mut OcTreeRs, prob: f64);
+        fn get_prob_miss(self: &OcTreeRs) -> f64;
+        fn set_clamping_thres_min(self: &mut OcTreeRs, prob: f64);
+        fn get_clamping_thres_min(self: &OcTreeRs) -> f64;
+        fn set_clamping_thres_max(self: &mut OcTreeRs, prob: f64);
+        fn get_clamping_thres_max(self: &OcTreeRs) -> f64;
+
+        /// Workspace BBX clipping limits.
+        fn use_bbx_limit(self: &mut OcTreeRs, enable: bool);
+        fn bbx_set(self: &OcTreeRs) -> bool;
+        fn set_bbx_min(self: &mut OcTreeRs, min_xyz: [f32; 3]) -> bool;
+        fn set_bbx_max(self: &mut OcTreeRs, max_xyz: [f32; 3]) -> bool;
+        fn get_bbx_min(self: &OcTreeRs) -> [f32; 3];
+        fn get_bbx_max(self: &OcTreeRs) -> [f32; 3];
+        fn in_bbx(self: &OcTreeRs, x: f32, y: f32, z: f32) -> bool;
+
+        /// Metric bounding box of all allocated leaves.
+        fn get_metric_bounds(
+            self: &OcTreeRs,
+            out_min: &mut [f32; 3],
+            out_max: &mut [f32; 3],
+        ) -> bool;
+
+        /// Additional voxel update/delete/maintenance methods.
+        fn update_node_log_odds(
+            self: &mut OcTreeRs,
+            x: f32,
+            y: f32,
+            z: f32,
+            log_odds_update: f32,
+            lazy_eval: bool,
+        ) -> bool;
+        fn set_node_value(
+            self: &mut OcTreeRs,
+            x: f32,
+            y: f32,
+            z: f32,
+            log_odds_value: f32,
+            lazy_eval: bool,
+        ) -> bool;
+        fn delete_node(self: &mut OcTreeRs, x: f32, y: f32, z: f32) -> bool;
+        fn to_max_likelihood(self: &mut OcTreeRs);
+
+        /// Inserts rays individually without per-scan free-cell deduplication.
+        fn insert_point_cloud_rays(
+            self: &mut OcTreeRs,
+            xyz: &[f32],
+            ox: f32,
+            oy: f32,
+            oz: f32,
+            max_range: f64,
+            lazy_eval: bool,
+        );
+
+        /// Traces the 3D DDA ray from origin to end (excluding end), returning flat `[x, y, z, ...]`.
+        fn compute_ray(
+            self: &OcTreeRs,
+            ox: f32,
+            oy: f32,
+            oz: f32,
+            ex: f32,
+            ey: f32,
+            ez: f32,
+        ) -> Vec<f32>;
+
+        /// Collects unknown voxel centers inside `[min_xyz, max_xyz]` at `depth` (`0` = max depth 16).
+        fn get_unknown_leaf_centers(
+            self: &OcTreeRs,
+            min_xyz: [f32; 3],
+            max_xyz: [f32; 3],
+            depth: u8,
+        ) -> Vec<f32>;
+
+        /// Estimates outward unit surface normal(s) at `(x, y, z)` as flat `[nx, ny, nz, ...]`.
+        fn get_normals(self: &OcTreeRs, x: f32, y: f32, z: f32, unknown_status: bool) -> Vec<f32>;
+
+        /// Collects all leaves (or leaves overlapping `[min_xyz, max_xyz]`) for C++ `begin_leafs*` iteration.
+        fn collect_leaves(self: &OcTreeRs) -> Vec<LeafInfo>;
+        fn collect_leaves_bbx(
+            self: &OcTreeRs,
+            min_xyz: [f32; 3],
+            max_xyz: [f32; 3],
+        ) -> Vec<LeafInfo>;
 
         // ---- EsdfGridRs ----
 
@@ -334,6 +440,20 @@ mod ffi {
         /// Returns number of nodes with explicit RGB colors stored.
         fn num_colored_nodes(self: &ColorOcTreeRs) -> usize;
     }
+}
+
+fn set_num_threads(num_threads: usize) -> bool {
+    if num_threads == 0 {
+        return false;
+    }
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(num_threads)
+        .build_global()
+        .is_ok()
+}
+
+fn current_num_threads() -> usize {
+    rayon::current_num_threads()
 }
 
 fn new_octree(resolution: f64) -> Box<OcTreeRs> {
@@ -585,6 +705,224 @@ impl OcTreeRs {
         *out_origin_x = g.origin_x;
         *out_origin_y = g.origin_y;
         g.data
+    }
+
+    fn set_occupancy_thres(&mut self, prob: f64) {
+        self.inner.set_occupancy_thres(prob);
+    }
+
+    fn get_occupancy_thres(&self) -> f64 {
+        self.inner.occupancy_thres()
+    }
+
+    fn set_prob_hit(&mut self, prob: f64) {
+        self.inner.set_prob_hit(prob);
+    }
+
+    fn get_prob_hit(&self) -> f64 {
+        self.inner.prob_hit()
+    }
+
+    fn set_prob_miss(&mut self, prob: f64) {
+        self.inner.set_prob_miss(prob);
+    }
+
+    fn get_prob_miss(&self) -> f64 {
+        self.inner.prob_miss()
+    }
+
+    fn set_clamping_thres_min(&mut self, prob: f64) {
+        self.inner.set_clamping_thres_min(prob);
+    }
+
+    fn get_clamping_thres_min(&self) -> f64 {
+        self.inner.clamping_thres_min()
+    }
+
+    fn set_clamping_thres_max(&mut self, prob: f64) {
+        self.inner.set_clamping_thres_max(prob);
+    }
+
+    fn get_clamping_thres_max(&self) -> f64 {
+        self.inner.clamping_thres_max()
+    }
+
+    fn use_bbx_limit(&mut self, enable: bool) {
+        self.inner.use_bbx_limit(enable);
+    }
+
+    fn bbx_set(&self) -> bool {
+        self.inner.bbx_set()
+    }
+
+    fn set_bbx_min(&mut self, min_xyz: [f32; 3]) -> bool {
+        self.inner.set_bbx_min(Vec3A::from_array(min_xyz))
+    }
+
+    fn set_bbx_max(&mut self, max_xyz: [f32; 3]) -> bool {
+        self.inner.set_bbx_max(Vec3A::from_array(max_xyz))
+    }
+
+    fn get_bbx_min(&self) -> [f32; 3] {
+        self.inner.bbx_min().to_array()
+    }
+
+    fn get_bbx_max(&self) -> [f32; 3] {
+        self.inner.bbx_max().to_array()
+    }
+
+    fn in_bbx(&self, x: f32, y: f32, z: f32) -> bool {
+        self.inner.in_bbx(Vec3A::new(x, y, z))
+    }
+
+    fn get_metric_bounds(&self, out_min: &mut [f32; 3], out_max: &mut [f32; 3]) -> bool {
+        if let Some((min, max)) = self.inner.get_metric_bounds() {
+            *out_min = min.to_array();
+            *out_max = max.to_array();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn update_node_log_odds(
+        &mut self,
+        x: f32,
+        y: f32,
+        z: f32,
+        log_odds_update: f32,
+        lazy_eval: bool,
+    ) -> bool {
+        self.inner
+            .update_node_log_odds_coord(Vec3A::new(x, y, z), log_odds_update, lazy_eval)
+            .is_some()
+    }
+
+    fn set_node_value(
+        &mut self,
+        x: f32,
+        y: f32,
+        z: f32,
+        log_odds_value: f32,
+        lazy_eval: bool,
+    ) -> bool {
+        self.inner
+            .set_node_value_coord(Vec3A::new(x, y, z), log_odds_value, lazy_eval)
+            .is_some()
+    }
+
+    fn delete_node(&mut self, x: f32, y: f32, z: f32) -> bool {
+        self.inner.delete_node_coord(Vec3A::new(x, y, z))
+    }
+
+    #[allow(clippy::wrong_self_convention)]
+    fn to_max_likelihood(&mut self) {
+        self.inner.to_max_likelihood();
+    }
+
+    fn insert_point_cloud_rays(
+        &mut self,
+        xyz: &[f32],
+        ox: f32,
+        oy: f32,
+        oz: f32,
+        max_range: f64,
+        lazy_eval: bool,
+    ) {
+        let (chunks, _) = xyz.as_chunks::<3>();
+        let mut points = Vec::with_capacity(chunks.len());
+        for &[x, y, z] in chunks {
+            points.push(Vec3A::new(x, y, z));
+        }
+        self.inner
+            .insert_point_cloud_rays(&points, Vec3A::new(ox, oy, oz), max_range, lazy_eval);
+    }
+
+    fn compute_ray(&self, ox: f32, oy: f32, oz: f32, ex: f32, ey: f32, ez: f32) -> Vec<f32> {
+        match self
+            .inner
+            .compute_ray(Vec3A::new(ox, oy, oz), Vec3A::new(ex, ey, ez))
+        {
+            Some(pts) => {
+                let mut out = Vec::with_capacity(pts.len() * 3);
+                for p in pts {
+                    out.push(p.x);
+                    out.push(p.y);
+                    out.push(p.z);
+                }
+                out
+            }
+            None => Vec::new(),
+        }
+    }
+
+    fn get_unknown_leaf_centers(
+        &self,
+        min_xyz: [f32; 3],
+        max_xyz: [f32; 3],
+        depth: u8,
+    ) -> Vec<f32> {
+        let pts = self.inner.get_unknown_leaf_centers(
+            Vec3A::from_array(min_xyz),
+            Vec3A::from_array(max_xyz),
+            depth,
+        );
+        let mut out = Vec::with_capacity(pts.len() * 3);
+        for p in pts {
+            out.push(p.x);
+            out.push(p.y);
+            out.push(p.z);
+        }
+        out
+    }
+
+    fn get_normals(&self, x: f32, y: f32, z: f32, unknown_status: bool) -> Vec<f32> {
+        let norms = self.inner.get_normals(Vec3A::new(x, y, z), unknown_status);
+        let mut out = Vec::with_capacity(norms.len() * 3);
+        for n in norms {
+            out.push(n.x);
+            out.push(n.y);
+            out.push(n.z);
+        }
+        out
+    }
+
+    fn collect_leaves(&self) -> Vec<ffi::LeafInfo> {
+        let grid = self.inner.grid();
+        self.inner
+            .iter_leaves()
+            .map(|(mk, node)| {
+                let depth = mk.depth();
+                let c = grid.key_to_coord_at_depth(mk.to_key(), depth);
+                ffi::LeafInfo {
+                    x: c.x,
+                    y: c.y,
+                    z: c.z,
+                    size: grid.node_size(depth) as f32,
+                    log_odds: node.log_odds,
+                    depth,
+                }
+            })
+            .collect()
+    }
+
+    fn collect_leaves_bbx(&self, min_xyz: [f32; 3], max_xyz: [f32; 3]) -> Vec<ffi::LeafInfo> {
+        let grid = self.inner.grid();
+        self.inner
+            .iter_leaves_bbx(Vec3A::from_array(min_xyz), Vec3A::from_array(max_xyz))
+            .map(|(mk, node)| {
+                let depth = mk.depth();
+                let c = grid.key_to_coord_at_depth(mk.to_key(), depth);
+                ffi::LeafInfo {
+                    x: c.x,
+                    y: c.y,
+                    z: c.z,
+                    size: grid.node_size(depth) as f32,
+                    log_odds: node.log_odds,
+                    depth,
+                }
+            })
+            .collect()
     }
 }
 

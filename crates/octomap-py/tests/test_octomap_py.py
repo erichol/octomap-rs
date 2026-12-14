@@ -257,6 +257,56 @@ class TestOctoMapPyHardening(unittest.TestCase):
             st2 = octomap_rs.OcTreeStamped.read_ot(p)
             self.assertEqual(len(st2), len(st))
 
+    def test_upstream_parity_params_bbx_delete_rays_unknown_normals(self):
+        self.assertGreaterEqual(octomap_rs.current_num_threads(), 1)
+        t = octomap_rs.OcTree(0.1)
+        t.prob_hit = 0.8
+        t.prob_miss = 0.3
+        t.occupancy_thres = 0.55
+        t.clamping_thres_min = 0.1
+        t.clamping_thres_max = 0.95
+        self.assertAlmostEqual(t.prob_hit, 0.8, places=4)
+        self.assertAlmostEqual(t.prob_miss, 0.3, places=4)
+        self.assertAlmostEqual(t.occupancy_thres, 0.55, places=4)
+        self.assertAlmostEqual(t.clamping_thres_min, 0.1, places=4)
+        self.assertAlmostEqual(t.clamping_thres_max, 0.95, places=4)
+
+        for ix in range(3):
+            for iy in range(3):
+                x = ix * 0.1 + 0.05
+                y = iy * 0.1 + 0.05
+                t.update_node(x, y, 0.05, True)
+                t.update_node(x, y, 0.15, False)
+
+        norms = t.get_normals((0.15, 0.15, 0.05), unknown_status=True)
+        self.assertEqual(norms.shape, (1, 3))
+        self.assertGreater(float(norms[0, 2]), 0.99)
+
+        ray = t.compute_ray((0.05, 0.05, 0.05), (0.55, 0.05, 0.05))
+        self.assertIsNotNone(ray)
+        self.assertEqual(ray.shape, (5, 3))
+
+        unk = t.get_unknown_leaf_centers((0.05, 0.05, 0.25), (0.25, 0.25, 0.25))
+        self.assertEqual(unk.shape, (9, 3))
+
+        bounds = t.get_metric_bounds()
+        self.assertIsNotNone(bounds)
+
+        self.assertTrue(t.update_node_log_odds(0.55, 0.55, 0.55, 2.0))
+        self.assertTrue(t.is_occupied(0.55, 0.55, 0.55))
+        self.assertTrue(t.delete_node(0.55, 0.55, 0.55))
+        self.assertIsNone(t.search(0.55, 0.55, 0.55))
+
+        self.assertTrue(t.set_node_value(0.65, 0.65, 0.65, 0.5))
+        t.to_max_likelihood()
+
+        self.assertTrue(t.set_bbx_bounds((0.0, 0.0, 0.0), (0.5, 0.5, 0.5)))
+        self.assertTrue(t.bbx_set())
+        self.assertTrue(t.in_bbx(0.2, 0.2, 0.2))
+        self.assertFalse(t.in_bbx(0.9, 0.2, 0.2))
+        t.insert_point_cloud_rays(np.array([[0.95, 0.15, 0.15]], dtype=np.float32), (0.15, 0.15, 0.15))
+        self.assertIsNone(t.search(0.95, 0.15, 0.15))
+
 
 if __name__ == "__main__":
     unittest.main()

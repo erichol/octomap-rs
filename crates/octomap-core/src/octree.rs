@@ -157,6 +157,11 @@ impl OcTree {
     }
 
     #[inline]
+    pub fn occupancy_thres(&self) -> f64 {
+        probability(self.occ_prob_thres_log as f64)
+    }
+
+    #[inline]
     pub fn set_prob_hit(&mut self, prob: f64) {
         self.prob_hit_log = logodds(prob);
     }
@@ -164,6 +169,11 @@ impl OcTree {
     #[inline(always)]
     pub const fn prob_hit_log(&self) -> f32 {
         self.prob_hit_log
+    }
+
+    #[inline]
+    pub fn prob_hit(&self) -> f64 {
+        probability(self.prob_hit_log as f64)
     }
 
     #[inline]
@@ -177,6 +187,11 @@ impl OcTree {
     }
 
     #[inline]
+    pub fn prob_miss(&self) -> f64 {
+        probability(self.prob_miss_log as f64)
+    }
+
+    #[inline]
     pub fn set_clamping_thres_min(&mut self, prob: f64) {
         self.clamping_thres_min = logodds(prob);
     }
@@ -184,6 +199,11 @@ impl OcTree {
     #[inline(always)]
     pub const fn clamping_thres_min_log(&self) -> f32 {
         self.clamping_thres_min
+    }
+
+    #[inline]
+    pub fn clamping_thres_min(&self) -> f64 {
+        probability(self.clamping_thres_min as f64)
     }
 
     #[inline]
@@ -196,8 +216,46 @@ impl OcTree {
         self.clamping_thres_max
     }
 
+    #[inline]
+    pub fn clamping_thres_max(&self) -> f64 {
+        probability(self.clamping_thres_max as f64)
+    }
+
     pub fn use_bbx_limit(&mut self, enable: bool) {
         self.use_bbx_limit = enable;
+    }
+
+    #[inline(always)]
+    pub const fn bbx_set(&self) -> bool {
+        self.use_bbx_limit
+    }
+
+    #[inline(always)]
+    pub const fn bbx_min(&self) -> Vec3A {
+        self.bbx_min
+    }
+
+    #[inline(always)]
+    pub const fn bbx_max(&self) -> Vec3A {
+        self.bbx_max
+    }
+
+    pub fn set_bbx_min(&mut self, min: Vec3A) -> bool {
+        let Some(min_k) = self.grid.coord_to_key_checked(min) else {
+            return false;
+        };
+        self.bbx_min = min;
+        self.bbx_min_key = min_k;
+        true
+    }
+
+    pub fn set_bbx_max(&mut self, max: Vec3A) -> bool {
+        let Some(max_k) = self.grid.coord_to_key_checked(max) else {
+            return false;
+        };
+        self.bbx_max = max;
+        self.bbx_max_key = max_k;
+        true
     }
 
     pub fn set_bbx_bounds(&mut self, min: Vec3A, max: Vec3A) -> bool {
@@ -213,6 +271,32 @@ impl OcTree {
         self.bbx_max_key = max_k;
         self.use_bbx_limit = true;
         true
+    }
+
+    #[inline]
+    pub fn in_bbx_key(&self, key: OcTreeKey) -> bool {
+        if !self.use_bbx_limit {
+            return true;
+        }
+        key.0[0] >= self.bbx_min_key.0[0]
+            && key.0[0] <= self.bbx_max_key.0[0]
+            && key.0[1] >= self.bbx_min_key.0[1]
+            && key.0[1] <= self.bbx_max_key.0[1]
+            && key.0[2] >= self.bbx_min_key.0[2]
+            && key.0[2] <= self.bbx_max_key.0[2]
+    }
+
+    #[inline]
+    pub fn in_bbx(&self, coord: Vec3A) -> bool {
+        if !self.use_bbx_limit {
+            return true;
+        }
+        coord.x >= self.bbx_min.x
+            && coord.x <= self.bbx_max.x
+            && coord.y >= self.bbx_min.y
+            && coord.y <= self.bbx_max.y
+            && coord.z >= self.bbx_min.z
+            && coord.z <= self.bbx_max.z
     }
 
     // -------------------------------------------------------------------------
@@ -477,6 +561,17 @@ impl OcTree {
     }
 
     #[inline]
+    pub fn update_node_log_odds_coord(
+        &mut self,
+        coord: Vec3A,
+        log_odds_update: f32,
+        lazy_eval: bool,
+    ) -> Option<VoxelNode> {
+        let key = self.grid.coord_to_key_checked(coord)?;
+        Some(self.update_node_log_odds(key, log_odds_update, lazy_eval))
+    }
+
+    #[inline]
     pub fn set_node_value(
         &mut self,
         key: OcTreeKey,
@@ -496,8 +591,26 @@ impl OcTree {
         node
     }
 
+    #[inline]
+    pub fn set_node_value_coord(
+        &mut self,
+        coord: Vec3A,
+        log_odds_value: f32,
+        lazy_eval: bool,
+    ) -> Option<VoxelNode> {
+        let key = self.grid.coord_to_key_checked(coord)?;
+        Some(self.set_node_value(key, log_odds_value, lazy_eval))
+    }
+
     pub fn delete_node(&mut self, key: OcTreeKey, depth: u8) -> bool {
         self.storage.delete_node(key, depth)
+    }
+
+    pub fn delete_node_coord(&mut self, coord: Vec3A) -> bool {
+        let Some(key) = self.grid.coord_to_key_checked(coord) else {
+            return false;
+        };
+        self.storage.delete_node(key, TREE_DEPTH)
     }
 
     pub fn prune(&mut self) {
@@ -527,6 +640,127 @@ impl OcTree {
     #[inline]
     pub fn compute_ray_keys(&self, origin: Vec3A, end: Vec3A, out: &mut Vec<OcTreeKey>) -> bool {
         compute_ray_keys(&self.grid, origin, end, out)
+    }
+
+    /// Traces the 3D DDA ray from `origin` to `end` (excluding `end`) and returns metric voxel centers,
+    /// mirroring upstream `OccupancyOcTreeBase::computeRay`.
+    pub fn compute_ray(&self, origin: Vec3A, end: Vec3A) -> Option<Vec<Vec3A>> {
+        let mut keys = Vec::new();
+        if !compute_ray_keys(&self.grid, origin, end, &mut keys) {
+            return None;
+        }
+        Some(
+            keys.into_iter()
+                .map(|k| self.grid.key_to_coord(k))
+                .collect(),
+        )
+    }
+
+    /// Collects the centers of all unknown (unmapped) voxels inside `[min, max]` at `depth`
+    /// (`depth = 0` uses maximum tree depth `16`), mirroring upstream
+    /// `OccupancyOcTreeBase::getUnknownLeafCenters`.
+    pub fn get_unknown_leaf_centers(&self, min: Vec3A, max: Vec3A, depth: u8) -> Vec<Vec3A> {
+        let mut out = Vec::new();
+        if min.is_nan() || max.is_nan() || min.x > max.x || min.y > max.y || min.z > max.z {
+            return out;
+        }
+        let d = if depth == 0 || depth > TREE_DEPTH {
+            TREE_DEPTH
+        } else {
+            depth
+        };
+        let (Some(min_k), Some(max_k)) = (
+            self.grid.coord_to_key_checked(min),
+            self.grid.coord_to_key_checked(max),
+        ) else {
+            return out;
+        };
+        let step = 1u32 << (TREE_DEPTH - d);
+        let mask = !(step - 1);
+        let x0 = (min_k.0[0] as u32) & mask;
+        let y0 = (min_k.0[1] as u32) & mask;
+        let z0 = (min_k.0[2] as u32) & mask;
+        let x1 = (max_k.0[0] as u32) & mask;
+        let y1 = (max_k.0[1] as u32) & mask;
+        let z1 = (max_k.0[2] as u32) & mask;
+
+        let mut x = x0;
+        while x <= x1 {
+            let mut y = y0;
+            while y <= y1 {
+                let mut z = z0;
+                while z <= z1 {
+                    let k = OcTreeKey::new(x as u16, y as u16, z as u16);
+                    if self.storage.search(k, d).is_none() {
+                        out.push(self.grid.key_to_coord_at_depth(k, d));
+                    }
+                    z += step;
+                }
+                y += step;
+            }
+            x += step;
+        }
+        out
+    }
+
+    /// Estimates the outward unit surface normal at `point` from its 3×3×3 occupancy neighborhood,
+    /// mirroring upstream `OccupancyOcTreeBase::getNormals`.
+    ///
+    /// Returns an empty vector if `point` is not occupied or lies strictly inside a solid/isolated
+    /// block with zero net occupancy gradient. Unknown neighbors are treated as occupied when
+    /// `unknown_status` is `true`, and free when `false`.
+    pub fn get_normals(&self, point: Vec3A, unknown_status: bool) -> Vec<Vec3A> {
+        let Some(center_key) = self.grid.coord_to_key_checked(point) else {
+            return Vec::new();
+        };
+        let Some((_, center_node)) = self.storage.search(center_key, TREE_DEPTH) else {
+            return Vec::new();
+        };
+        if !self.is_node_occupied(&center_node) {
+            return Vec::new();
+        }
+
+        let mut sum = Vec3A::ZERO;
+        for dx in -1i32..=1 {
+            for dy in -1i32..=1 {
+                for dz in -1i32..=1 {
+                    if dx == 0 && dy == 0 && dz == 0 {
+                        continue;
+                    }
+                    let nx = center_key.0[0] as i32 + dx;
+                    let ny = center_key.0[1] as i32 + dy;
+                    let nz = center_key.0[2] as i32 + dz;
+                    if nx < 0
+                        || ny < 0
+                        || nz < 0
+                        || nx >= TREE_KEY_LIMIT as i32
+                        || ny >= TREE_KEY_LIMIT as i32
+                        || nz >= TREE_KEY_LIMIT as i32
+                    {
+                        continue;
+                    }
+                    let nk = OcTreeKey::new(nx as u16, ny as u16, nz as u16);
+                    let is_occ = match self.storage.search(nk, TREE_DEPTH) {
+                        Some((_, node)) => self.is_node_occupied(&node),
+                        None => unknown_status,
+                    };
+                    if !is_occ {
+                        // Outward normal points from occupied center toward free neighbor
+                        let offset = Vec3A::new(dx as f32, dy as f32, dz as f32);
+                        let w = 1.0 / (dx * dx + dy * dy + dz * dz) as f32;
+                        sum += offset * w;
+                    }
+                }
+            }
+        }
+
+        let len_sq = sum.length_squared();
+        if len_sq > 1e-12 {
+            let inv_len = (1.0 / libm::sqrt(len_sq as f64)) as f32;
+            alloc::vec![sum * inv_len]
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn cast_ray(
@@ -775,7 +1009,9 @@ impl OcTree {
                 return false;
             }
             for k in ray_buf {
-                self.update_node(k, false, lazy_eval);
+                if self.in_bbx_key(k) {
+                    self.update_node(k, false, lazy_eval);
+                }
             }
             true
         } else {
@@ -783,10 +1019,30 @@ impl OcTree {
                 return false;
             }
             for k in ray_buf {
-                self.update_node(k, false, lazy_eval);
+                if self.in_bbx_key(k) {
+                    self.update_node(k, false, lazy_eval);
+                }
             }
-            self.update_node_coord(end, true, lazy_eval);
+            if let Some(end_k) = self.grid.coord_to_key_checked(end) {
+                if self.in_bbx_key(end_k) {
+                    self.update_node(end_k, true, lazy_eval);
+                }
+            }
             true
+        }
+    }
+
+    /// Inserts each point ray individually without per-scan free-cell deduplication,
+    /// mirroring upstream `OccupancyOcTreeBase::insertPointCloudRays`.
+    pub fn insert_point_cloud_rays(
+        &mut self,
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        max_range: f64,
+        lazy_eval: bool,
+    ) {
+        for &p in points {
+            self.insert_ray(sensor_origin, p, max_range, lazy_eval);
         }
     }
 
@@ -1282,5 +1538,74 @@ mod tests {
             assert!((base.0[1] | span) >= min_k.0[1] && base.0[1] <= max_k.0[1]);
             assert!((base.0[2] | span) >= min_k.0[2] && base.0[2] <= max_k.0[2]);
         }
+    }
+
+    #[test]
+    fn test_compute_ray_unknown_centers_normals_and_bbx_params() {
+        let mut tree = OcTree::new(0.1);
+        tree.set_prob_hit(0.8);
+        tree.set_prob_miss(0.3);
+        tree.set_occupancy_thres(0.55);
+        tree.set_clamping_thres_min(0.1);
+        tree.set_clamping_thres_max(0.95);
+        assert!((tree.prob_hit() - 0.8).abs() < 1e-4);
+        assert!((tree.prob_miss() - 0.3).abs() < 1e-4);
+        assert!((tree.occupancy_thres() - 0.55).abs() < 1e-4);
+        assert!((tree.clamping_thres_min() - 0.1).abs() < 1e-4);
+        assert!((tree.clamping_thres_max() - 0.95).abs() < 1e-4);
+
+        // Build a 3x3 occupied floor slab at z = 0.05 and free air above at z = 0.15
+        for ix in 0..3 {
+            for iy in 0..3 {
+                let x = ix as f32 * 0.1 + 0.05;
+                let y = iy as f32 * 0.1 + 0.05;
+                tree.update_node_coord(Vec3A::new(x, y, 0.05), true, false);
+                tree.update_node_coord(Vec3A::new(x, y, 0.15), false, false);
+            }
+        }
+        // Center of slab has solid below (if unknown_status=true) and free above -> normal = +Z
+        let normals = tree.get_normals(Vec3A::new(0.15, 0.15, 0.05), true);
+        assert_eq!(normals.len(), 1);
+        assert!(
+            normals[0].z > 0.99,
+            "expected +Z normal, got {:?}",
+            normals[0]
+        );
+
+        // compute_ray returns metric centers
+        let ray = tree
+            .compute_ray(Vec3A::new(0.05, 0.05, 0.05), Vec3A::new(0.55, 0.05, 0.05))
+            .expect("valid ray");
+        assert_eq!(ray.len(), 5);
+
+        // get_unknown_leaf_centers finds unmapped voxels inside [0, 0.2]x[0, 0.2]x[0.2, 0.3]
+        let unknown = tree.get_unknown_leaf_centers(
+            Vec3A::new(0.05, 0.05, 0.25),
+            Vec3A::new(0.25, 0.25, 0.25),
+            TREE_DEPTH,
+        );
+        assert_eq!(unknown.len(), 9);
+
+        // update_node_log_odds_coord & delete_node_coord
+        let p = Vec3A::new(0.55, 0.55, 0.55);
+        tree.update_node_log_odds_coord(p, 2.0, false);
+        assert!(tree.search(p).is_some_and(|n| tree.is_node_occupied(&n)));
+        assert!(tree.delete_node_coord(p));
+        assert!(tree.search(p).is_none());
+
+        // BBX limit clips insert_ray
+        assert!(tree.set_bbx_min(Vec3A::new(0.0, 0.0, 0.0)));
+        assert!(tree.set_bbx_max(Vec3A::new(0.5, 0.5, 0.5)));
+        tree.use_bbx_limit(true);
+        assert!(tree.bbx_set());
+        assert!(tree.in_bbx(Vec3A::new(0.2, 0.2, 0.2)));
+        assert!(!tree.in_bbx(Vec3A::new(0.9, 0.2, 0.2)));
+        tree.insert_ray(
+            Vec3A::new(0.15, 0.15, 0.15),
+            Vec3A::new(0.95, 0.15, 0.15),
+            -1.0,
+            false,
+        );
+        assert!(tree.search(Vec3A::new(0.95, 0.15, 0.15)).is_none());
     }
 }

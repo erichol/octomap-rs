@@ -160,6 +160,82 @@ int main() {
         st_compat.insertPointCloudStamped(pc, point3d(0, 0, 0), 200u, 10.0);
         assert(st_compat.getLastUpdateTime() == 200u);
         assert(st_compat.degradeOutdatedNodesAt(300u, 20u) >= 1);
+
+        // 7. Full upstream OctoMap parity APIs (params, BBX, bounds, delete, rays, unknown, normals, leaf iterators)
+        assert(currentNumThreads() >= 1);
+        OcTree full(0.1);
+        full.setProbHit(0.8);
+        full.setProbMiss(0.3);
+        full.setOccupancyThres(0.55);
+        full.setClampingThresMin(0.1);
+        full.setClampingThresMax(0.95);
+        assert(std::abs(full.getProbHit() - 0.8) < 1e-4);
+        assert(std::abs(full.getProbMiss() - 0.3) < 1e-4);
+        assert(std::abs(full.getOccupancyThres() - 0.55) < 1e-4);
+        assert(std::abs(full.getClampingThresMin() - 0.1) < 1e-4);
+        assert(std::abs(full.getClampingThresMax() - 0.95) < 1e-4);
+
+        // 3x3 occupied floor at z=0.05, free above at z=0.15
+        for (int ix = 0; ix < 3; ++ix) {
+            for (int iy = 0; iy < 3; ++iy) {
+                float x = ix * 0.1f + 0.05f;
+                float y = iy * 0.1f + 0.05f;
+                full.updateNode(x, y, 0.05f, true);
+                full.updateNode(x, y, 0.15f, false);
+            }
+        }
+        std::vector<point3d> norms;
+        assert(full.getNormals(point3d(0.15f, 0.15f, 0.05f), norms, true));
+        assert(norms.size() == 1 && norms[0].z() > 0.99f);
+
+        std::vector<point3d> ray_pts;
+        assert(full.computeRay(point3d(0.05f, 0.05f, 0.05f), point3d(0.55f, 0.05f, 0.05f), ray_pts));
+        assert(ray_pts.size() == 5);
+
+        std::vector<point3d> unknown_pts;
+        full.getUnknownLeafCenters(unknown_pts, point3d(0.05f, 0.05f, 0.25f), point3d(0.25f, 0.25f, 0.25f));
+        assert(unknown_pts.size() == 9);
+
+        // Metric bounds & leaf iterators
+        double mnx, mny, mnz, mxx, mxy, mxz, sx, sy, sz;
+        full.getMetricMin(mnx, mny, mnz);
+        full.getMetricMax(mxx, mxy, mxz);
+        full.getMetricSize(sx, sy, sz);
+        assert(sx > 0.25 && sy > 0.25 && sz > 0.15);
+
+        std::size_t leaf_cnt = 0, occ_cnt = 0;
+        for (auto it = full.begin_leafs(), end = full.end_leafs(); it != end; ++it) {
+            ++leaf_cnt;
+            if (full.isNodeOccupied(*it)) ++occ_cnt;
+            assert(it.getSize() > 0.0 && it.getDepth() == 16);
+        }
+        assert(leaf_cnt == full.getNumLeafNodes() && occ_cnt == 9);
+
+        std::size_t bbx_cnt = 0;
+        for (auto it = full.begin_leafs_bbx(point3d(0.0f, 0.0f, 0.0f), point3d(0.12f, 0.12f, 0.1f)),
+                  end = full.end_leafs_bbx();
+             it != end; ++it) {
+            ++bbx_cnt;
+        }
+        assert(bbx_cnt > 0 && bbx_cnt < leaf_cnt);
+
+        // Custom log-odds update, setNodeValue, deleteNode, toMaxLikelihood, BBX clipping
+        full.updateNode(0.55f, 0.55f, 0.55f, 2.0f);
+        assert(full.isOccupied(point3d(0.55f, 0.55f, 0.55f)));
+        assert(full.deleteNode(0.55f, 0.55f, 0.55f));
+        assert(!full.search(0.55f, 0.55f, 0.55f).has_value());
+
+        full.setNodeValue(0.65f, 0.65f, 0.65f, 0.5f);
+        full.toMaxLikelihood();
+
+        assert(full.setBBXMin(point3d(0.0f, 0.0f, 0.0f)));
+        assert(full.setBBXMax(point3d(0.5f, 0.5f, 0.5f)));
+        full.useBBXLimit(true);
+        assert(full.bbxSet() && full.inBBX(point3d(0.2f, 0.2f, 0.2f)) && !full.inBBX(point3d(0.9f, 0.2f, 0.2f)));
+        Pointcloud ray_cloud;
+        ray_cloud.push_back(0.95f, 0.15f, 0.15f);
+        full.insertPointCloudRays(ray_cloud, point3d(0.15f, 0.15f, 0.15f), -1.0);
+        assert(!full.search(0.95f, 0.15f, 0.15f).has_value());
     }
 
     std::cout << "CPP_CXX_ASAN_TEST_OK nodes=" << tree->size()

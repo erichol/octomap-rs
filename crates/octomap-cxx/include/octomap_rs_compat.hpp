@@ -21,6 +21,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -28,6 +30,16 @@
 
 namespace octomap_rs {
 namespace compat {
+
+/// Configures the global Rayon worker thread count (call once before first parallel operation).
+inline bool setNumThreads(std::size_t num_threads) noexcept {
+    return ::octomap_rs::set_num_threads(num_threads);
+}
+
+/// Returns the active number of Rayon worker threads.
+inline std::size_t currentNumThreads() noexcept {
+    return ::octomap_rs::current_num_threads();
+}
 
 /// Drop-in 3D point/vector type matching `octomap::point3d` / `octomath::Vector3`.
 struct point3d {
@@ -204,10 +216,220 @@ public:
         return search(point3d(x, y, z));
     }
 
-    bool isNodeOccupied(const OcTreeNode& node) const noexcept { return node.log_odds >= 0.0f; }
+    bool isNodeOccupied(const OcTreeNode& node) const noexcept {
+        return node.log_odds >= static_cast<float>(std::log(getOccupancyThres() / (1.0 - getOccupancyThres())));
+    }
     bool isOccupied(const point3d& p) const noexcept {
         return inner_->is_occupied(p.x(), p.y(), p.z());
     }
+
+    // ---- Sensor Model Parameters ----
+
+    void setOccupancyThres(double prob) noexcept { inner_->set_occupancy_thres(prob); }
+    double getOccupancyThres() const noexcept { return inner_->get_occupancy_thres(); }
+    void setProbHit(double prob) noexcept { inner_->set_prob_hit(prob); }
+    double getProbHit() const noexcept { return inner_->get_prob_hit(); }
+    void setProbMiss(double prob) noexcept { inner_->set_prob_miss(prob); }
+    double getProbMiss() const noexcept { return inner_->get_prob_miss(); }
+    void setClampingThresMin(double prob) noexcept { inner_->set_clamping_thres_min(prob); }
+    double getClampingThresMin() const noexcept { return inner_->get_clamping_thres_min(); }
+    void setClampingThresMax(double prob) noexcept { inner_->set_clamping_thres_max(prob); }
+    double getClampingThresMax() const noexcept { return inner_->get_clamping_thres_max(); }
+
+    // ---- Workspace BBX Clipping ----
+
+    void useBBXLimit(bool enable) noexcept { inner_->use_bbx_limit(enable); }
+    bool bbxSet() const noexcept { return inner_->bbx_set(); }
+    bool setBBXMin(const point3d& min) noexcept { return inner_->set_bbx_min(min.to_array()); }
+    bool setBBXMax(const point3d& max) noexcept { return inner_->set_bbx_max(max.to_array()); }
+    point3d getBBXMin() const noexcept { return point3d(inner_->get_bbx_min()); }
+    point3d getBBXMax() const noexcept { return point3d(inner_->get_bbx_max()); }
+    bool inBBX(const point3d& p) const noexcept { return inner_->in_bbx(p.x(), p.y(), p.z()); }
+
+    // ---- Custom Log-Odds Updates, Delete & Max Likelihood ----
+
+    bool updateNodeLogOdds(const point3d& value, float log_odds_update, bool lazy_eval = false) noexcept {
+        return inner_->update_node_log_odds(value.x(), value.y(), value.z(), log_odds_update, lazy_eval);
+    }
+    bool updateNode(float x, float y, float z, float log_odds_update, bool lazy_eval = false) noexcept {
+        return inner_->update_node_log_odds(x, y, z, log_odds_update, lazy_eval);
+    }
+    bool setNodeValue(const point3d& value, float log_odds_value, bool lazy_eval = false) noexcept {
+        return inner_->set_node_value(value.x(), value.y(), value.z(), log_odds_value, lazy_eval);
+    }
+    bool setNodeValue(float x, float y, float z, float log_odds_value, bool lazy_eval = false) noexcept {
+        return inner_->set_node_value(x, y, z, log_odds_value, lazy_eval);
+    }
+    bool deleteNode(const point3d& value) noexcept {
+        return inner_->delete_node(value.x(), value.y(), value.z());
+    }
+    bool deleteNode(float x, float y, float z) noexcept {
+        return inner_->delete_node(x, y, z);
+    }
+    void toMaxLikelihood() noexcept { inner_->to_max_likelihood(); }
+
+    // ---- Rays, Frontier Unknown Centers & Surface Normals ----
+
+    void insertPointCloudRays(
+        const Pointcloud& scan,
+        const point3d& sensor_origin,
+        double maxrange = -1.0,
+        bool lazy_eval = false) noexcept {
+        inner_->insert_point_cloud_rays(
+            scan.as_slice(),
+            sensor_origin.x(), sensor_origin.y(), sensor_origin.z(),
+            maxrange, lazy_eval);
+    }
+
+    bool computeRay(const point3d& origin, const point3d& end, std::vector<point3d>& ray) const {
+        auto flat = inner_->compute_ray(
+            origin.x(), origin.y(), origin.z(), end.x(), end.y(), end.z());
+        ray.clear();
+        ray.reserve(flat.size() / 3);
+        for (std::size_t i = 0; i + 2 < flat.size(); i += 3) {
+            ray.emplace_back(flat[i], flat[i + 1], flat[i + 2]);
+        }
+        return !ray.empty() || (origin.x() == end.x() && origin.y() == end.y() && origin.z() == end.z());
+    }
+
+    void getUnknownLeafCenters(
+        std::vector<point3d>& node_centers,
+        const point3d& pmin,
+        const point3d& pmax,
+        unsigned int depth = 0) const {
+        auto flat = inner_->get_unknown_leaf_centers(
+            pmin.to_array(), pmax.to_array(), static_cast<std::uint8_t>(depth));
+        node_centers.clear();
+        node_centers.reserve(flat.size() / 3);
+        for (std::size_t i = 0; i + 2 < flat.size(); i += 3) {
+            node_centers.emplace_back(flat[i], flat[i + 1], flat[i + 2]);
+        }
+    }
+
+    void getUnknownLeafCenters(
+        std::list<point3d>& node_centers,
+        const point3d& pmin,
+        const point3d& pmax,
+        unsigned int depth = 0) const {
+        auto flat = inner_->get_unknown_leaf_centers(
+            pmin.to_array(), pmax.to_array(), static_cast<std::uint8_t>(depth));
+        node_centers.clear();
+        for (std::size_t i = 0; i + 2 < flat.size(); i += 3) {
+            node_centers.emplace_back(flat[i], flat[i + 1], flat[i + 2]);
+        }
+    }
+
+    bool getNormals(
+        const point3d& point,
+        std::vector<point3d>& normals,
+        bool unknownStatus = true) const {
+        auto flat = inner_->get_normals(point.x(), point.y(), point.z(), unknownStatus);
+        normals.clear();
+        normals.reserve(flat.size() / 3);
+        for (std::size_t i = 0; i + 2 < flat.size(); i += 3) {
+            normals.emplace_back(flat[i], flat[i + 1], flat[i + 2]);
+        }
+        return !normals.empty();
+    }
+
+    // ---- Metric Bounds ----
+
+    void getMetricMin(double& x, double& y, double& z) const noexcept {
+        std::array<float, 3> mn{0.0f, 0.0f, 0.0f}, mx{0.0f, 0.0f, 0.0f};
+        inner_->get_metric_bounds(mn, mx);
+        x = mn[0]; y = mn[1]; z = mn[2];
+    }
+
+    void getMetricMax(double& x, double& y, double& z) const noexcept {
+        std::array<float, 3> mn{0.0f, 0.0f, 0.0f}, mx{0.0f, 0.0f, 0.0f};
+        inner_->get_metric_bounds(mn, mx);
+        x = mx[0]; y = mx[1]; z = mx[2];
+    }
+
+    void getMetricSize(double& x, double& y, double& z) const noexcept {
+        std::array<float, 3> mn{0.0f, 0.0f, 0.0f}, mx{0.0f, 0.0f, 0.0f};
+        if (inner_->get_metric_bounds(mn, mx)) {
+            x = static_cast<double>(mx[0]) - static_cast<double>(mn[0]);
+            y = static_cast<double>(mx[1]) - static_cast<double>(mn[1]);
+            z = static_cast<double>(mx[2]) - static_cast<double>(mn[2]);
+        } else {
+            x = y = z = 0.0;
+        }
+    }
+
+    // ---- Drop-In Leaf Iterators (begin_leafs / begin_leafs_bbx) ----
+
+    class leaf_iterator {
+    public:
+        leaf_iterator() noexcept = default;
+        explicit leaf_iterator(std::vector<LeafInfo> leaves)
+            : leaves_(std::make_shared<std::vector<LeafInfo>>(std::move(leaves))), idx_(0) {
+            sync_node();
+        }
+
+        const OcTreeNode& operator*() const noexcept { return current_node_; }
+        const OcTreeNode* operator->() const noexcept { return &current_node_; }
+
+        leaf_iterator& operator++() noexcept {
+            if (leaves_ && idx_ < leaves_->size()) {
+                ++idx_;
+                sync_node();
+            }
+            return *this;
+        }
+
+        leaf_iterator operator++(int) noexcept {
+            leaf_iterator copy(*this);
+            ++(*this);
+            return copy;
+        }
+
+        bool operator==(const leaf_iterator& other) const noexcept {
+            const bool a_end = is_end();
+            const bool b_end = other.is_end();
+            if (a_end && b_end) return true;
+            if (a_end != b_end) return false;
+            return leaves_ == other.leaves_ && idx_ == other.idx_;
+        }
+
+        bool operator!=(const leaf_iterator& other) const noexcept { return !(*this == other); }
+
+        point3d getCoordinate() const noexcept {
+            const auto& l = (*leaves_)[idx_];
+            return point3d(l.x, l.y, l.z);
+        }
+        float getX() const noexcept { return (*leaves_)[idx_].x; }
+        float getY() const noexcept { return (*leaves_)[idx_].y; }
+        float getZ() const noexcept { return (*leaves_)[idx_].z; }
+        double getSize() const noexcept { return static_cast<double>((*leaves_)[idx_].size); }
+        unsigned int getDepth() const noexcept { return static_cast<unsigned int>((*leaves_)[idx_].depth); }
+
+    private:
+        bool is_end() const noexcept { return !leaves_ || idx_ >= leaves_->size(); }
+        void sync_node() noexcept {
+            if (!is_end()) {
+                current_node_.log_odds = (*leaves_)[idx_].log_odds;
+            }
+        }
+
+        std::shared_ptr<std::vector<LeafInfo>> leaves_;
+        std::size_t idx_ = 0;
+        OcTreeNode current_node_{};
+    };
+
+    using leaf_bbx_iterator = leaf_iterator;
+
+    leaf_iterator begin_leafs() const {
+        auto raw = inner_->collect_leaves();
+        return leaf_iterator(std::vector<LeafInfo>(raw.begin(), raw.end()));
+    }
+    leaf_iterator end_leafs() const noexcept { return leaf_iterator(); }
+
+    leaf_bbx_iterator begin_leafs_bbx(const point3d& min, const point3d& max) const {
+        auto raw = inner_->collect_leaves_bbx(min.to_array(), max.to_array());
+        return leaf_bbx_iterator(std::vector<LeafInfo>(raw.begin(), raw.end()));
+    }
+    leaf_bbx_iterator end_leafs_bbx() const noexcept { return leaf_bbx_iterator(); }
 
     bool castRay(
         const point3d& origin,

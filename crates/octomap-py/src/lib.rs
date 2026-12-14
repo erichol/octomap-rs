@@ -74,7 +74,9 @@ impl PyOcTree {
     #[pyo3(signature = (resolution = 0.05))]
     fn new(resolution: f64) -> PyResult<Self> {
         if resolution <= 0.0 || !resolution.is_finite() {
-            return Err(PyValueError::new_err("resolution must be positive and finite"));
+            return Err(PyValueError::new_err(
+                "resolution must be positive and finite",
+            ));
         }
         Ok(Self {
             inner: CoreOcTree::new(resolution),
@@ -199,9 +201,9 @@ impl PyOcTree {
         } else {
             let dirs = extract_points_nx3(&directions)?;
             py.allow_threads(|| {
-                let results = self
-                    .inner
-                    .cast_ray_batch_from_origin(o, &dirs, ignore_unknown, max_range);
+                let results =
+                    self.inner
+                        .cast_ray_batch_from_origin(o, &dirs, ignore_unknown, max_range);
                 let mut hits_flat = vec![0.0f32; n * 3];
                 let mut mask_vec = vec![false; n];
                 for (i, h) in results.into_iter().enumerate() {
@@ -315,11 +317,13 @@ impl PyOcTree {
             let pts = extract_points_nx3(&points)?;
             py.allow_threads(|| {
                 let mut out = vec![f32::NAN; n];
-                out.par_iter_mut().zip(pts.par_iter()).for_each(|(slot, &p)| {
-                    if let Some(node) = self.inner.search(p) {
-                        *slot = node.log_odds;
-                    }
-                });
+                out.par_iter_mut()
+                    .zip(pts.par_iter())
+                    .for_each(|(slot, &p)| {
+                        if let Some(node) = self.inner.search(p) {
+                            *slot = node.log_odds;
+                        }
+                    });
                 out
             })
         };
@@ -374,10 +378,7 @@ impl PyOcTree {
                     .par_iter_mut()
                     .zip(pts.par_iter())
                     .for_each(|(slot, &p)| {
-                        *slot = self
-                            .inner
-                            .search(p)
-                            .map_or(f32::NAN, |node| node.log_odds);
+                        *slot = self.inner.search(p).map_or(f32::NAN, |node| node.log_odds);
                     });
             });
         }
@@ -642,14 +643,245 @@ impl PyOcTree {
         max_xy: Option<(f32, f32)>,
     ) -> PyResult<(Bound<'py, PyArray2<i8>>, (f64, f64), f64)> {
         let g = py.allow_threads(|| match (min_xy, max_xy) {
-            (Some(lo), Some(hi)) => self
-                .inner
-                .to_occupancy_grid_2d(z_min, z_max, [lo.0, lo.1], [hi.0, hi.1]),
+            (Some(lo), Some(hi)) => {
+                self.inner
+                    .to_occupancy_grid_2d(z_min, z_max, [lo.0, lo.1], [hi.0, hi.1])
+            }
             _ => self.inner.to_occupancy_grid_2d_auto(z_min, z_max),
         });
         let arr = Array2::from_shape_vec((g.height, g.width), g.data)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok((arr.into_pyarray(py), (g.origin_x, g.origin_y), g.resolution))
+    }
+
+    // ---- Sensor Model Parameters ----
+
+    #[getter]
+    fn occupancy_thres(&self) -> f64 {
+        self.inner.occupancy_thres()
+    }
+    #[setter]
+    fn set_occupancy_thres(&mut self, prob: f64) {
+        self.inner.set_occupancy_thres(prob);
+    }
+
+    #[getter]
+    fn prob_hit(&self) -> f64 {
+        self.inner.prob_hit()
+    }
+    #[setter]
+    fn set_prob_hit(&mut self, prob: f64) {
+        self.inner.set_prob_hit(prob);
+    }
+
+    #[getter]
+    fn prob_miss(&self) -> f64 {
+        self.inner.prob_miss()
+    }
+    #[setter]
+    fn set_prob_miss(&mut self, prob: f64) {
+        self.inner.set_prob_miss(prob);
+    }
+
+    #[getter]
+    fn clamping_thres_min(&self) -> f64 {
+        self.inner.clamping_thres_min()
+    }
+    #[setter]
+    fn set_clamping_thres_min(&mut self, prob: f64) {
+        self.inner.set_clamping_thres_min(prob);
+    }
+
+    #[getter]
+    fn clamping_thres_max(&self) -> f64 {
+        self.inner.clamping_thres_max()
+    }
+    #[setter]
+    fn set_clamping_thres_max(&mut self, prob: f64) {
+        self.inner.set_clamping_thres_max(prob);
+    }
+
+    // ---- Workspace BBX Limits ----
+
+    fn use_bbx_limit(&mut self, enable: bool) {
+        self.inner.use_bbx_limit(enable);
+    }
+
+    fn bbx_set(&self) -> bool {
+        self.inner.bbx_set()
+    }
+
+    fn set_bbx_min(&mut self, min_xyz: (f32, f32, f32)) -> bool {
+        self.inner
+            .set_bbx_min(Vec3A::new(min_xyz.0, min_xyz.1, min_xyz.2))
+    }
+
+    fn set_bbx_max(&mut self, max_xyz: (f32, f32, f32)) -> bool {
+        self.inner
+            .set_bbx_max(Vec3A::new(max_xyz.0, max_xyz.1, max_xyz.2))
+    }
+
+    fn set_bbx_bounds(&mut self, min_xyz: (f32, f32, f32), max_xyz: (f32, f32, f32)) -> bool {
+        self.inner.set_bbx_bounds(
+            Vec3A::new(min_xyz.0, min_xyz.1, min_xyz.2),
+            Vec3A::new(max_xyz.0, max_xyz.1, max_xyz.2),
+        )
+    }
+
+    fn in_bbx(&self, x: f32, y: f32, z: f32) -> bool {
+        self.inner.in_bbx(Vec3A::new(x, y, z))
+    }
+
+    // ---- Metric Bounds, Custom Updates & Delete ----
+
+    fn get_metric_bounds(&self) -> Option<((f32, f32, f32), (f32, f32, f32))> {
+        self.inner
+            .get_metric_bounds()
+            .map(|(lo, hi)| ((lo.x, lo.y, lo.z), (hi.x, hi.y, hi.z)))
+    }
+
+    #[pyo3(signature = (x, y, z, occupied, lazy_eval=false))]
+    fn update_node(&mut self, x: f32, y: f32, z: f32, occupied: bool, lazy_eval: bool) -> bool {
+        self.inner
+            .update_node_coord(Vec3A::new(x, y, z), occupied, lazy_eval)
+            .is_some()
+    }
+
+    fn is_occupied(&self, x: f32, y: f32, z: f32) -> bool {
+        self.inner
+            .search(Vec3A::new(x, y, z))
+            .is_some_and(|n| self.inner.is_node_occupied(&n))
+    }
+
+    fn search(&self, x: f32, y: f32, z: f32) -> Option<f32> {
+        self.inner.search(Vec3A::new(x, y, z)).map(|n| n.log_odds)
+    }
+
+    #[pyo3(signature = (x, y, z, log_odds_update, lazy_eval=false))]
+    fn update_node_log_odds(
+        &mut self,
+        x: f32,
+        y: f32,
+        z: f32,
+        log_odds_update: f32,
+        lazy_eval: bool,
+    ) -> bool {
+        self.inner
+            .update_node_log_odds_coord(Vec3A::new(x, y, z), log_odds_update, lazy_eval)
+            .is_some()
+    }
+
+    #[pyo3(signature = (x, y, z, log_odds_value, lazy_eval=false))]
+    fn set_node_value(
+        &mut self,
+        x: f32,
+        y: f32,
+        z: f32,
+        log_odds_value: f32,
+        lazy_eval: bool,
+    ) -> bool {
+        self.inner
+            .set_node_value_coord(Vec3A::new(x, y, z), log_odds_value, lazy_eval)
+            .is_some()
+    }
+
+    fn delete_node(&mut self, x: f32, y: f32, z: f32) -> bool {
+        self.inner.delete_node_coord(Vec3A::new(x, y, z))
+    }
+
+    #[allow(clippy::wrong_self_convention)]
+    fn to_max_likelihood(&mut self, py: Python<'_>) {
+        py.allow_threads(|| self.inner.to_max_likelihood());
+    }
+
+    // ---- Rays, Frontier Unknown Centers & Normals ----
+
+    #[pyo3(signature = (points, origin=(0.0, 0.0, 0.0), max_range=-1.0, lazy_eval=false))]
+    fn insert_point_cloud_rays(
+        &mut self,
+        py: Python<'_>,
+        points: PyReadonlyArray2<'_, f32>,
+        origin: (f32, f32, f32),
+        max_range: f64,
+        lazy_eval: bool,
+    ) -> PyResult<()> {
+        let pts = extract_points_nx3(&points)?;
+        let o = Vec3A::new(origin.0, origin.1, origin.2);
+        py.allow_threads(|| {
+            self.inner
+                .insert_point_cloud_rays(&pts, o, max_range, lazy_eval);
+        });
+        Ok(())
+    }
+
+    fn compute_ray<'py>(
+        &self,
+        py: Python<'py>,
+        origin: (f32, f32, f32),
+        end: (f32, f32, f32),
+    ) -> PyResult<Option<Bound<'py, PyArray2<f32>>>> {
+        let o = Vec3A::new(origin.0, origin.1, origin.2);
+        let e = Vec3A::new(end.0, end.1, end.2);
+        match self.inner.compute_ray(o, e) {
+            Some(pts) => {
+                let n = pts.len();
+                let mut flat = Vec::with_capacity(n * 3);
+                for p in pts {
+                    flat.push(p.x);
+                    flat.push(p.y);
+                    flat.push(p.z);
+                }
+                let arr = Array2::from_shape_vec((n, 3), flat)
+                    .map_err(|err| PyValueError::new_err(err.to_string()))?;
+                Ok(Some(arr.into_pyarray(py)))
+            }
+            None => Ok(None),
+        }
+    }
+
+    #[pyo3(signature = (min_xyz, max_xyz, depth=0))]
+    fn get_unknown_leaf_centers<'py>(
+        &self,
+        py: Python<'py>,
+        min_xyz: (f32, f32, f32),
+        max_xyz: (f32, f32, f32),
+        depth: u8,
+    ) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        let lo = Vec3A::new(min_xyz.0, min_xyz.1, min_xyz.2);
+        let hi = Vec3A::new(max_xyz.0, max_xyz.1, max_xyz.2);
+        let pts = py.allow_threads(|| self.inner.get_unknown_leaf_centers(lo, hi, depth));
+        let n = pts.len();
+        let mut flat = Vec::with_capacity(n * 3);
+        for p in pts {
+            flat.push(p.x);
+            flat.push(p.y);
+            flat.push(p.z);
+        }
+        let arr = Array2::from_shape_vec((n, 3), flat)
+            .map_err(|err| PyValueError::new_err(err.to_string()))?;
+        Ok(arr.into_pyarray(py))
+    }
+
+    #[pyo3(signature = (point, unknown_status=true))]
+    fn get_normals<'py>(
+        &self,
+        py: Python<'py>,
+        point: (f32, f32, f32),
+        unknown_status: bool,
+    ) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        let norms = self
+            .inner
+            .get_normals(Vec3A::new(point.0, point.1, point.2), unknown_status);
+        let n = norms.len();
+        let mut flat = Vec::with_capacity(n * 3);
+        for v in norms {
+            flat.push(v.x);
+            flat.push(v.y);
+            flat.push(v.z);
+        }
+        let arr = Array2::from_shape_vec((n, 3), flat)
+            .map_err(|err| PyValueError::new_err(err.to_string()))?;
+        Ok(arr.into_pyarray(py))
     }
 }
 
@@ -725,7 +957,8 @@ impl PyEsdfGrid {
                     .zip(grads_flat.par_chunks_exact_mut(3))
                     .zip(chunks.par_iter())
                     .for_each(|((d_out, g_out), &[x, y, z])| {
-                        if let Some((d, g)) = self.inner.distance_and_gradient(Vec3A::new(x, y, z)) {
+                        if let Some((d, g)) = self.inner.distance_and_gradient(Vec3A::new(x, y, z))
+                        {
                             *d_out = d;
                             g_out[0] = g.x;
                             g_out[1] = g.y;
@@ -800,7 +1033,9 @@ impl PyOcTreeStamped {
     #[pyo3(signature = (resolution = 0.05))]
     fn new(resolution: f64) -> PyResult<Self> {
         if resolution <= 0.0 || !resolution.is_finite() {
-            return Err(PyValueError::new_err("resolution must be positive and finite"));
+            return Err(PyValueError::new_err(
+                "resolution must be positive and finite",
+            ));
         }
         Ok(Self {
             inner: CoreOcTreeStamped::new(resolution),
@@ -842,14 +1077,8 @@ impl PyOcTreeStamped {
         let pts = extract_points_nx3(&points)?;
         let o = Vec3A::new(origin.0, origin.1, origin.2);
         py.allow_threads(|| {
-            self.inner.insert_point_cloud_stamped(
-                &pts,
-                o,
-                timestamp,
-                max_range,
-                lazy_eval,
-                discretize,
-            );
+            self.inner
+                .insert_point_cloud_stamped(&pts, o, timestamp, max_range, lazy_eval, discretize);
         });
         Ok(())
     }
@@ -860,7 +1089,10 @@ impl PyOcTreeStamped {
         current_time: u32,
         time_thres: u32,
     ) -> usize {
-        py.allow_threads(|| self.inner.degrade_outdated_nodes_at(current_time, time_thres))
+        py.allow_threads(|| {
+            self.inner
+                .degrade_outdated_nodes_at(current_time, time_thres)
+        })
     }
 
     fn degrade_outdated_nodes(&mut self, py: Python<'_>, time_thres: u32) -> usize {
@@ -905,7 +1137,9 @@ impl PyColorOcTree {
     #[pyo3(signature = (resolution = 0.05))]
     fn new(resolution: f64) -> PyResult<Self> {
         if resolution <= 0.0 || !resolution.is_finite() {
-            return Err(PyValueError::new_err("resolution must be positive and finite"));
+            return Err(PyValueError::new_err(
+                "resolution must be positive and finite",
+            ));
         }
         Ok(Self {
             inner: CoreColorOcTree::new(resolution),
@@ -989,8 +1223,29 @@ impl PyColorOcTree {
     }
 }
 
+/// Configures the global Rayon worker thread count (call once before the first parallel operation).
+/// Returns `True` if applied, `False` if the thread pool was already initialized or `num_threads == 0`.
+#[pyfunction]
+fn set_num_threads(num_threads: usize) -> bool {
+    if num_threads == 0 {
+        return false;
+    }
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(num_threads)
+        .build_global()
+        .is_ok()
+}
+
+/// Returns the active number of Rayon worker threads.
+#[pyfunction]
+fn current_num_threads() -> usize {
+    rayon::current_num_threads()
+}
+
 #[pymodule]
 fn octomap_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(set_num_threads, m)?)?;
+    m.add_function(wrap_pyfunction!(current_num_threads, m)?)?;
     m.add_class::<PyOcTree>()?;
     m.add_class::<PyColorOcTree>()?;
     m.add_class::<PyEsdfGrid>()?;
