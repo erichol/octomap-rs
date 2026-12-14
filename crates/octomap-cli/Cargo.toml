@@ -1,0 +1,23 @@
+[package]
+name = "octomap-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Drop-in CLI tool for octomap-rs (graph2tree, benchmark, inspect, convert)"
+readme = "../../README.md"
+keywords = ["octomap", "octree", "robotics", "cli", "slam"]
+categories = ["command-line-utilities", "science::robotics"]
+
+[[bin]]
+name = "octomap-rs"
+path = "src/main.rs"
+
+[dependencies]
+octomap-core = { path = "../octomap-core", version = "0.1.0", features = ["std", "rayon"] }
+clap.workspace = true
+memmap2.workspace = true
+glam = { workspace = true, features = ["std"] }
+byteorder = { workspace = true, features = ["std"] }
+rayon.workspace = true

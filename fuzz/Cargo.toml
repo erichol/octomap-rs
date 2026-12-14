@@ -1,0 +1,34 @@
+[package]
+name = "octomap-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+glam = { version = "0.29", features = ["std"] }
+octomap-core = { path = "../crates/octomap-core" }
+
+[[bin]]
+name = "fuzz_dda_rays"
+path = "fuzz_targets/fuzz_dda_rays.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_bt_roundtrip"
+path = "fuzz_targets/fuzz_bt_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_ot_roundtrip"
+path = "fuzz_targets/fuzz_ot_roundtrip.rs"
+test = false
+doc = false
+bench = false

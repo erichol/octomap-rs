@@ -1,0 +1,23 @@
+[package]
+name = "octomap-cxx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Safe zero-overhead C++ FFI bridge and drop-in OctoMap compatibility layer for ROS 2 / MoveIt"
+readme = "../../README.md"
+keywords = ["octomap", "octree", "robotics", "ros2", "ffi"]
+categories = ["api-bindings", "science::robotics"]
+
+[lib]
+name = "octomap_cxx"
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+octomap-core = { path = "../octomap-core", version = "0.1.0", features = ["std", "rayon"] }
+cxx.workspace = true
+glam = { workspace = true, features = ["std"] }
+
+[build-dependencies]
+cxx-build.workspace = true

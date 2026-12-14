@@ -1,0 +1,1286 @@
+//! Probabilistic 3D occupancy octree with two-phase lock-free parallel point-cloud insertion.
+
+use alloc::vec::Vec;
+use glam::{Mat4, Vec3A};
+use hashbrown::{HashMap, HashSet};
+use rustc_hash::FxBuildHasher;
+
+#[cfg(feature = "rayon")]
+use rayon::prelude::*;
+
+use crate::dda::{
+    compute_ray_keys, step_dilated, trace_ray_morton_bbx_with, trace_ray_morton_with, AXIS_MASKS,
+    LEAF_DEPTH_TAG,
+};
+use crate::key::{GridParams, OcTreeKey, TREE_DEPTH, TREE_KEY_LIMIT};
+use crate::morton::{split_by_3, MortonKey};
+use crate::radix::radix_sort_and_dedup;
+#[cfg(feature = "rayon")]
+use crate::storage::PartitionedChunk;
+use crate::storage::{
+    shard_id_for_key, BbxLeafIter, CastProbe, MortonStorage, OctetBlock, VoxelNode, NUM_SHARDS,
+};
+
+/// 32 KB L1-resident direct-mapped filter (`4096 × 8 B`) that drops duplicate free-space
+/// `MortonKey`s on-the-fly during Phase 1 ray tracing before writing to RAM or radix sorting.
+const L1_FILTER_BITS: u32 = 12;
+const L1_FILTER_LEN: usize = 1 << L1_FILTER_BITS;
+const L1_FILTER_SHIFT: u32 = 64 - L1_FILTER_BITS;
+const L1_FIB_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+
+#[inline(always)]
+fn push_l1_dedup(out: &mut Vec<MortonKey>, seen: &mut [u64; L1_FILTER_LEN], mk: MortonKey) {
+    let raw = mk.raw();
+    let slot = (raw.wrapping_mul(L1_FIB_MUL) >> L1_FILTER_SHIFT) as usize;
+    if seen[slot] != raw {
+        seen[slot] = raw;
+        out.push(mk);
+    }
+}
+
+/// Converts a probability `p ∈ (0, 1)` to log-odds, matching upstream `octomap::logodds`.
+#[inline(always)]
+pub fn logodds(probability: f64) -> f32 {
+    libm::log(probability / (1.0 - probability)) as f32
+}
+
+/// Converts a log-odds value back to probability `p ∈ (0, 1)`, matching upstream `octomap::probability`.
+#[inline(always)]
+pub fn probability(log_odds: f64) -> f64 {
+    1.0 - (1.0 / (1.0 + libm::exp(log_odds)))
+}
+
+/// Minimum point cloud length before spawning Rayon worker chunks.
+#[cfg(feature = "rayon")]
+const RAYON_PARALLEL_THRESHOLD: usize = 256;
+
+/// Cache-linear, Morton-coded 3D probabilistic occupancy octree.
+///
+/// Uses 36-byte `OctetBlock` storage partitioned across 64 depth-11 shards so both Phase 1
+/// (dilated-Morton 3D DDA) and Phase 2 (radix sort + streaming Z-order update & pruning)
+/// execute lock-free across CPU cores while maintaining 100% byte-for-byte compatibility with
+/// upstream C++ `octomap::OcTree` (1.10).
+#[derive(Clone, Debug)]
+pub struct OcTree {
+    pub(crate) grid: GridParams,
+    pub(crate) storage: MortonStorage,
+
+    // Probabilistic sensor model parameters (defaults match AbstractOccupancyOcTree.cpp)
+    pub(crate) prob_hit_log: f32,
+    pub(crate) prob_miss_log: f32,
+    pub(crate) occ_prob_thres_log: f32,
+    pub(crate) clamping_thres_min: f32,
+    pub(crate) clamping_thres_max: f32,
+
+    // Optional bounding-box insertion limits
+    use_bbx_limit: bool,
+    bbx_min: Vec3A,
+    bbx_max: Vec3A,
+    bbx_min_key: OcTreeKey,
+    bbx_max_key: OcTreeKey,
+
+    // Reusable 64-shard scan buffers (zero cross-scan reallocations)
+    free_buckets: [Vec<MortonKey>; NUM_SHARDS],
+    hit_buckets: [Vec<MortonKey>; NUM_SHARDS],
+
+    // Optional incremental change detection (zero cost when disabled)
+    change_detection_enabled: bool,
+    changed_keys: HashMap<OcTreeKey, bool, FxBuildHasher>,
+}
+
+impl OcTree {
+    /// Creates a new empty `OcTree` with voxel `resolution` (in meters) and upstream OctoMap 1.10 defaults:
+    /// - `occupancy_thres = 0.5` (`0.0` log-odds)
+    /// - `prob_hit = 0.7` (`+0.8473` log-odds)
+    /// - `prob_miss = 0.4` (`-0.4055` log-odds)
+    /// - `clamping_thres_min = 0.1192` (`-2.0000` log-odds)
+    /// - `clamping_thres_max = 0.971` (`+3.5110` log-odds)
+    pub fn new(resolution: f64) -> Self {
+        Self {
+            grid: GridParams::new(resolution),
+            storage: MortonStorage::new(),
+            prob_hit_log: logodds(0.7),
+            prob_miss_log: logodds(0.4),
+            occ_prob_thres_log: logodds(0.5),
+            clamping_thres_min: logodds(0.1192),
+            clamping_thres_max: logodds(0.971),
+            use_bbx_limit: false,
+            bbx_min: Vec3A::ZERO,
+            bbx_max: Vec3A::ZERO,
+            bbx_min_key: OcTreeKey::default(),
+            bbx_max_key: OcTreeKey::default(),
+            free_buckets: core::array::from_fn(|_| Vec::new()),
+            hit_buckets: core::array::from_fn(|_| Vec::new()),
+            change_detection_enabled: false,
+            changed_keys: HashMap::with_hasher(FxBuildHasher),
+        }
+    }
+
+    /// Creates a new `OcTree` with preallocated voxel storage capacity.
+    pub fn with_capacity(resolution: f64, capacity: usize) -> Self {
+        let mut tree = Self::new(resolution);
+        tree.storage = MortonStorage::with_capacity(capacity);
+        tree
+    }
+
+    // -------------------------------------------------------------------------
+    // Parameters & Configuration
+    // -------------------------------------------------------------------------
+
+    #[inline(always)]
+    pub const fn resolution(&self) -> f64 {
+        self.grid.resolution
+    }
+
+    pub fn set_resolution(&mut self, resolution: f64) {
+        self.grid = GridParams::new(resolution);
+    }
+
+    #[inline(always)]
+    pub const fn grid(&self) -> &GridParams {
+        &self.grid
+    }
+
+    #[inline(always)]
+    pub const fn storage(&self) -> &MortonStorage {
+        &self.storage
+    }
+
+    #[inline]
+    pub fn set_occupancy_thres(&mut self, prob: f64) {
+        self.occ_prob_thres_log = logodds(prob);
+    }
+
+    #[inline(always)]
+    pub const fn occupancy_thres_log(&self) -> f32 {
+        self.occ_prob_thres_log
+    }
+
+    #[inline]
+    pub fn set_prob_hit(&mut self, prob: f64) {
+        self.prob_hit_log = logodds(prob);
+    }
+
+    #[inline(always)]
+    pub const fn prob_hit_log(&self) -> f32 {
+        self.prob_hit_log
+    }
+
+    #[inline]
+    pub fn set_prob_miss(&mut self, prob: f64) {
+        self.prob_miss_log = logodds(prob);
+    }
+
+    #[inline(always)]
+    pub const fn prob_miss_log(&self) -> f32 {
+        self.prob_miss_log
+    }
+
+    #[inline]
+    pub fn set_clamping_thres_min(&mut self, prob: f64) {
+        self.clamping_thres_min = logodds(prob);
+    }
+
+    #[inline(always)]
+    pub const fn clamping_thres_min_log(&self) -> f32 {
+        self.clamping_thres_min
+    }
+
+    #[inline]
+    pub fn set_clamping_thres_max(&mut self, prob: f64) {
+        self.clamping_thres_max = logodds(prob);
+    }
+
+    #[inline(always)]
+    pub const fn clamping_thres_max_log(&self) -> f32 {
+        self.clamping_thres_max
+    }
+
+    pub fn use_bbx_limit(&mut self, enable: bool) {
+        self.use_bbx_limit = enable;
+    }
+
+    pub fn set_bbx_bounds(&mut self, min: Vec3A, max: Vec3A) -> bool {
+        let (Some(min_k), Some(max_k)) = (
+            self.grid.coord_to_key_checked(min),
+            self.grid.coord_to_key_checked(max),
+        ) else {
+            return false;
+        };
+        self.bbx_min = min;
+        self.bbx_max = max;
+        self.bbx_min_key = min_k;
+        self.bbx_max_key = max_k;
+        self.use_bbx_limit = true;
+        true
+    }
+
+    // -------------------------------------------------------------------------
+    // Coordinate / Key Helpers
+    // -------------------------------------------------------------------------
+
+    #[inline(always)]
+    pub fn coord_to_key(&self, coord: Vec3A) -> OcTreeKey {
+        self.grid.coord_to_key(coord)
+    }
+
+    #[inline(always)]
+    pub fn coord_to_key_checked(&self, coord: Vec3A) -> Option<OcTreeKey> {
+        self.grid.coord_to_key_checked(coord)
+    }
+
+    #[inline(always)]
+    pub fn key_to_coord(&self, key: OcTreeKey) -> Vec3A {
+        self.grid.key_to_coord(key)
+    }
+
+    #[inline(always)]
+    pub fn key_to_coord_at_depth(&self, key: OcTreeKey, depth: u8) -> Vec3A {
+        self.grid.key_to_coord_at_depth(key, depth)
+    }
+
+    // -------------------------------------------------------------------------
+    // Tree Introspection & Queries
+    // -------------------------------------------------------------------------
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.storage.len()
+    }
+
+    #[inline(always)]
+    pub fn is_empty(&self) -> bool {
+        self.storage.is_empty()
+    }
+
+    #[inline]
+    pub fn num_leaf_nodes(&self) -> usize {
+        self.storage.num_leaf_nodes()
+    }
+
+    #[inline]
+    pub fn memory_usage(&self) -> usize {
+        self.storage.memory_usage()
+    }
+
+    /// Shrinks internal storage & scratch capacities to minimize steady-state memory usage.
+    pub fn shrink_to_fit(&mut self) {
+        self.storage.shrink_to_fit();
+        for b in self.free_buckets.iter_mut() {
+            b.clear();
+            b.shrink_to_fit();
+        }
+        for b in self.hit_buckets.iter_mut() {
+            b.clear();
+            b.shrink_to_fit();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.storage.clear();
+        self.changed_keys.clear();
+    }
+
+    /// Enables or disables incremental change detection (matching upstream
+    /// `OccupancyOcTreeBase::enableChangeDetection`). Zero overhead when disabled.
+    pub fn enable_change_detection(&mut self, enable: bool) {
+        self.change_detection_enabled = enable;
+    }
+
+    /// Returns whether change detection is currently active.
+    #[inline(always)]
+    pub const fn is_change_detection_enabled(&self) -> bool {
+        self.change_detection_enabled
+    }
+
+    /// Returns the map of changed depth-16 keys `(key -> is_occupied)` recorded since the last
+    /// [`Self::reset_change_detection`] call.
+    #[inline]
+    pub fn changed_keys(&self) -> &HashMap<OcTreeKey, bool, FxBuildHasher> {
+        &self.changed_keys
+    }
+
+    /// Returns the number of changed keys recorded since the last reset.
+    #[inline]
+    pub fn num_changed_keys(&self) -> usize {
+        self.changed_keys.len()
+    }
+
+    /// Clears all accumulated change-detection records.
+    pub fn reset_change_detection(&mut self) {
+        self.changed_keys.clear();
+    }
+
+    #[inline(always)]
+    pub const fn is_node_occupied(&self, node: &VoxelNode) -> bool {
+        node.log_odds >= self.occ_prob_thres_log
+    }
+
+    #[inline]
+    pub fn search(&self, coord: Vec3A) -> Option<VoxelNode> {
+        let key = self.grid.coord_to_key_checked(coord)?;
+        self.storage.search(key, TREE_DEPTH).map(|(_, n)| n)
+    }
+
+    #[inline]
+    pub fn search_key(&self, key: OcTreeKey, depth: u8) -> Option<VoxelNode> {
+        self.storage.search(key, depth).map(|(_, n)| n)
+    }
+
+    #[inline]
+    pub fn search_key_with_morton(
+        &self,
+        key: OcTreeKey,
+        depth: u8,
+    ) -> Option<(MortonKey, VoxelNode)> {
+        self.storage.search(key, depth)
+    }
+
+    pub fn iter_leaves(&self) -> impl Iterator<Item = (MortonKey, VoxelNode)> + '_ {
+        self.storage.iter_leaves()
+    }
+
+    /// Iterates over all leaf nodes overlapping the metric bounding box `[min, max]`,
+    /// pruning entire non-overlapping subtrees top-down in $O(\text{output} + \log N)$ time.
+    ///
+    /// Mirrors upstream `OcTreeBaseImpl::begin_leafs_bbx(min, max)`.
+    pub fn iter_leaves_bbx(&self, min: Vec3A, max: Vec3A) -> BbxLeafIter<'_> {
+        let empty = || {
+            self.storage
+                .iter_leaves_bbx_keys(OcTreeKey::new(1, 1, 1), OcTreeKey::new(0, 0, 0))
+        };
+        if min.is_nan() || max.is_nan() || min.x > max.x || min.y > max.y || min.z > max.z {
+            return empty();
+        }
+        let world_min = -(crate::key::TREE_MAX_VAL as f64) * self.grid.resolution;
+        let world_max = (crate::key::TREE_MAX_VAL as f64) * self.grid.resolution;
+        if (max.x as f64) < world_min
+            || (max.y as f64) < world_min
+            || (max.z as f64) < world_min
+            || (min.x as f64) >= world_max
+            || (min.y as f64) >= world_max
+            || (min.z as f64) >= world_max
+        {
+            return empty();
+        }
+        let clamp_axis = |c: f64| -> u16 {
+            if c <= world_min {
+                return 0;
+            }
+            if c >= world_max {
+                return (TREE_KEY_LIMIT - 1) as u16;
+            }
+            let floored = libm::floor(self.grid.resolution_factor * c);
+            let scaled = (floored as i64) + (crate::key::TREE_MAX_VAL as i64);
+            scaled.clamp(0, (TREE_KEY_LIMIT - 1) as i64) as u16
+        };
+        let min_key = OcTreeKey::new(
+            clamp_axis(min.x as f64),
+            clamp_axis(min.y as f64),
+            clamp_axis(min.z as f64),
+        );
+        let max_key = OcTreeKey::new(
+            clamp_axis(max.x as f64),
+            clamp_axis(max.y as f64),
+            clamp_axis(max.z as f64),
+        );
+        self.storage.iter_leaves_bbx_keys(min_key, max_key)
+    }
+
+    /// Iterates over all leaf nodes overlapping discrete key bounds `[min_key, max_key]`.
+    pub fn iter_leaves_bbx_keys(&self, min_key: OcTreeKey, max_key: OcTreeKey) -> BbxLeafIter<'_> {
+        self.storage.iter_leaves_bbx_keys(min_key, max_key)
+    }
+
+    /// Batch-searches a slice of 3D query points (automatically parallelized via `rayon` when
+    /// `points.len() >= 1024`).
+    pub fn search_batch(&self, points: &[Vec3A]) -> Vec<Option<VoxelNode>> {
+        #[cfg(feature = "rayon")]
+        if points.len() >= 1024 && rayon::current_num_threads() > 1 {
+            return points.par_iter().map(|&p| self.search(p)).collect();
+        }
+        points.iter().map(|&p| self.search(p)).collect()
+    }
+
+    pub fn get_metric_bounds(&self) -> Option<(Vec3A, Vec3A)> {
+        let mut min = Vec3A::splat(f32::MAX);
+        let mut max = Vec3A::splat(f32::MIN);
+        let mut any = false;
+        for (mk, _) in self.storage.iter_leaves() {
+            let d = mk.depth();
+            let c = self.grid.key_to_coord_at_depth(mk.to_key(), d);
+            let half = (self.grid.node_size(d) * 0.5) as f32;
+            min = min.min(c - Vec3A::splat(half));
+            max = max.max(c + Vec3A::splat(half));
+            any = true;
+        }
+        if any {
+            Some((min, max))
+        } else {
+            None
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Node Updates & Tree Maintenance
+    // -------------------------------------------------------------------------
+
+    #[inline]
+    pub fn update_node(&mut self, key: OcTreeKey, occupied: bool, lazy_eval: bool) -> VoxelNode {
+        let delta = if occupied {
+            self.prob_hit_log
+        } else {
+            self.prob_miss_log
+        };
+        let node = self.storage.update_node_delta(
+            key,
+            delta,
+            self.clamping_thres_min,
+            self.clamping_thres_max,
+            lazy_eval,
+        );
+        if self.change_detection_enabled {
+            self.changed_keys.insert(key, self.is_node_occupied(&node));
+        }
+        node
+    }
+
+    #[inline]
+    pub fn update_node_log_odds(
+        &mut self,
+        key: OcTreeKey,
+        log_odds_update: f32,
+        lazy_eval: bool,
+    ) -> VoxelNode {
+        let node = self.storage.update_node_delta(
+            key,
+            log_odds_update,
+            self.clamping_thres_min,
+            self.clamping_thres_max,
+            lazy_eval,
+        );
+        if self.change_detection_enabled {
+            self.changed_keys.insert(key, self.is_node_occupied(&node));
+        }
+        node
+    }
+
+    #[inline]
+    pub fn update_node_coord(
+        &mut self,
+        coord: Vec3A,
+        occupied: bool,
+        lazy_eval: bool,
+    ) -> Option<VoxelNode> {
+        let key = self.grid.coord_to_key_checked(coord)?;
+        Some(self.update_node(key, occupied, lazy_eval))
+    }
+
+    #[inline]
+    pub fn set_node_value(
+        &mut self,
+        key: OcTreeKey,
+        log_odds_value: f32,
+        lazy_eval: bool,
+    ) -> VoxelNode {
+        let node = self.storage.set_node_value(
+            key,
+            log_odds_value,
+            self.clamping_thres_min,
+            self.clamping_thres_max,
+            lazy_eval,
+        );
+        if self.change_detection_enabled {
+            self.changed_keys.insert(key, self.is_node_occupied(&node));
+        }
+        node
+    }
+
+    pub fn delete_node(&mut self, key: OcTreeKey, depth: u8) -> bool {
+        self.storage.delete_node(key, depth)
+    }
+
+    pub fn prune(&mut self) {
+        self.storage.prune();
+    }
+
+    pub fn expand(&mut self) {
+        self.storage.expand();
+    }
+
+    pub fn update_inner_occupancy(&mut self) {
+        self.storage.update_inner_occupancy();
+    }
+
+    pub fn to_max_likelihood(&mut self) {
+        self.storage.to_max_likelihood(
+            self.occ_prob_thres_log,
+            self.clamping_thres_min,
+            self.clamping_thres_max,
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Ray Tracing & Ray Casting
+    // -------------------------------------------------------------------------
+
+    #[inline]
+    pub fn compute_ray_keys(&self, origin: Vec3A, end: Vec3A, out: &mut Vec<OcTreeKey>) -> bool {
+        compute_ray_keys(&self.grid, origin, end, out)
+    }
+
+    pub fn cast_ray(
+        &self,
+        origin: Vec3A,
+        direction_in: Vec3A,
+        ignore_unknown: bool,
+        max_range: f64,
+    ) -> Option<Vec3A> {
+        let mut current_key = self.grid.coord_to_key_checked(origin)?;
+
+        if let Some((_, start_node)) = self.storage.search(current_key, TREE_DEPTH) {
+            if self.is_node_occupied(&start_node) {
+                return Some(self.grid.key_to_coord(current_key));
+            }
+        } else if !ignore_unknown {
+            return None;
+        }
+
+        let dnorm = libm::sqrt(
+            (direction_in.x * direction_in.x
+                + direction_in.y * direction_in.y
+                + direction_in.z * direction_in.z) as f64,
+        );
+        if dnorm == 0.0 || !dnorm.is_finite() {
+            return None;
+        }
+        let direction = [
+            direction_in.x / dnorm as f32,
+            direction_in.y / dnorm as f32,
+            direction_in.z / dnorm as f32,
+        ];
+        let orig = [origin.x, origin.y, origin.z];
+
+        let mut step = [0i32; 3];
+        let mut t_max = [f64::MAX; 3];
+        let mut t_delta = [f64::MAX; 3];
+
+        for i in 0..3 {
+            let d = direction[i] as f64;
+            if d > 0.0 {
+                step[i] = 1;
+            } else if d < 0.0 {
+                step[i] = -1;
+            }
+            if step[i] != 0 {
+                let mut voxel_border = self.grid.key_to_coord_axis(current_key.0[i]);
+                voxel_border += (step[i] as f64) * self.grid.resolution * 0.5;
+                t_max[i] = (voxel_border - orig[i] as f64) / d;
+                t_delta[i] = self.grid.resolution / libm::fabs(d);
+            }
+        }
+
+        if step == [0, 0, 0] {
+            return None;
+        }
+
+        let max_range_set = max_range > 0.0;
+        let max_range_sq = max_range * max_range;
+        // Triangle inequality bound: voxel center is within sqrt(3)/2 * res < 1.5 * res of ray entry.
+        let max_range_safe = max_range - 1.5 * self.grid.resolution;
+        let occ_thres = self.occ_prob_thres_log;
+        let bbox = self.storage.bbox_keys();
+
+        // Dilated-integer Morton coordinates updated in 2 ALU ops per DDA step.
+        let mut m_axes = [
+            split_by_3(current_key.0[0]),
+            split_by_3(current_key.0[1]) << 1,
+            split_by_3(current_key.0[2]) << 2,
+        ];
+
+        // 1-entry depth-15 OctetBlock cache + uniform pruned-free / empty-subtree skip prefix.
+        let mut cached_p15 = MortonKey::ROOT; // never equals any depth-15 key
+        let mut cached_blk: Option<&OctetBlock> = None;
+        let mut skip_shift: u32 = 0; // 0 = no active skip cube
+        let mut skip_prefix: u64 = 0;
+
+        loop {
+            let dim = if t_max[0] < t_max[1] {
+                if t_max[0] < t_max[2] {
+                    0
+                } else {
+                    2
+                }
+            } else if t_max[1] < t_max[2] {
+                1
+            } else {
+                2
+            };
+
+            if (step[dim] < 0 && current_key.0[dim] == 0)
+                || (step[dim] > 0 && current_key.0[dim] as u32 == TREE_KEY_LIMIT - 1)
+            {
+                return None;
+            }
+
+            let t_enter = t_max[dim];
+            current_key.0[dim] = (current_key.0[dim] as i32 + step[dim]) as u16;
+            m_axes[dim] = step_dilated(m_axes[dim], step[dim], AXIS_MASKS[dim]);
+            t_max[dim] += t_delta[dim];
+
+            if max_range_set && t_enter >= max_range_safe {
+                let end = self.grid.key_to_coord(current_key);
+                let dx = (end.x - origin.x) as f64;
+                let dy = (end.y - origin.y) as f64;
+                let dz = (end.z - origin.z) as f64;
+                if dx * dx + dy * dy + dz * dz > max_range_sq {
+                    return None;
+                }
+            }
+
+            let cur_m48 = m_axes[0] | m_axes[1] | m_axes[2];
+
+            // Fast path 1: still inside the previously probed pruned-free or empty-unknown cube!
+            if skip_shift != 0 && (cur_m48 >> skip_shift) == skip_prefix {
+                continue;
+            }
+            skip_shift = 0;
+
+            // Fast path 2: conservative map bounding-box check + immediate outward exit!
+            if let Some((bmin, bmax)) = bbox {
+                let kx = current_key.0[0];
+                let ky = current_key.0[1];
+                let kz = current_key.0[2];
+                if kx < bmin.0[0]
+                    || kx > bmax.0[0]
+                    || ky < bmin.0[1]
+                    || ky > bmax.0[1]
+                    || kz < bmin.0[2]
+                    || kz > bmax.0[2]
+                {
+                    if !ignore_unknown {
+                        return None;
+                    }
+                    if (kx < bmin.0[0] && step[0] <= 0)
+                        || (kx > bmax.0[0] && step[0] >= 0)
+                        || (ky < bmin.0[1] && step[1] <= 0)
+                        || (ky > bmax.0[1] && step[1] >= 0)
+                        || (kz < bmin.0[2] && step[2] <= 0)
+                        || (kz > bmax.0[2] && step[2] >= 0)
+                    {
+                        return None;
+                    }
+                    continue;
+                }
+            }
+
+            match self.storage.probe_morton_leaf_cached(
+                MortonKey(cur_m48 | LEAF_DEPTH_TAG),
+                &mut cached_p15,
+                &mut cached_blk,
+            ) {
+                CastProbe::Leaf(depth, log_odds) => {
+                    if log_odds >= occ_thres {
+                        return Some(self.grid.key_to_coord(current_key));
+                    }
+                    if depth < TREE_DEPTH {
+                        if depth == 0 {
+                            return None;
+                        }
+                        skip_shift = 3 * (TREE_DEPTH - depth) as u32;
+                        skip_prefix = cur_m48 >> skip_shift;
+                    }
+                }
+                CastProbe::Unknown(depth) => {
+                    if !ignore_unknown {
+                        return None;
+                    }
+                    if depth < TREE_DEPTH {
+                        skip_shift = 3 * (TREE_DEPTH - depth) as u32;
+                        skip_prefix = cur_m48 >> skip_shift;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Casts a batch of rays `(origins[i], directions[i])` in parallel via `rayon`
+    /// (ideal for RL environments, multi-agent robotics simulation, and synthetic LiDAR).
+    ///
+    /// # Panics
+    /// Panics if `origins.len() != directions.len()`.
+    pub fn cast_ray_batch(
+        &self,
+        origins: &[Vec3A],
+        directions: &[Vec3A],
+        ignore_unknown: bool,
+        max_range: f64,
+    ) -> Vec<Option<Vec3A>> {
+        assert_eq!(
+            origins.len(),
+            directions.len(),
+            "origins and directions must have identical length"
+        );
+        #[cfg(feature = "rayon")]
+        if directions.len() >= 128 && rayon::current_num_threads() > 1 {
+            return origins
+                .par_iter()
+                .zip(directions.par_iter())
+                .map(|(&o, &d)| self.cast_ray(o, d, ignore_unknown, max_range))
+                .collect();
+        }
+        origins
+            .iter()
+            .zip(directions.iter())
+            .map(|(&o, &d)| self.cast_ray(o, d, ignore_unknown, max_range))
+            .collect()
+    }
+
+    /// Casts a batch of rays from a shared `origin` along `directions` in parallel via `rayon`.
+    pub fn cast_ray_batch_from_origin(
+        &self,
+        origin: Vec3A,
+        directions: &[Vec3A],
+        ignore_unknown: bool,
+        max_range: f64,
+    ) -> Vec<Option<Vec3A>> {
+        #[cfg(feature = "rayon")]
+        if directions.len() >= 128 && rayon::current_num_threads() > 1 {
+            return directions
+                .par_iter()
+                .map(|&d| self.cast_ray(origin, d, ignore_unknown, max_range))
+                .collect();
+        }
+        directions
+            .iter()
+            .map(|&d| self.cast_ray(origin, d, ignore_unknown, max_range))
+            .collect()
+    }
+
+    pub fn insert_ray(
+        &mut self,
+        origin: Vec3A,
+        end: Vec3A,
+        max_range: f64,
+        lazy_eval: bool,
+    ) -> bool {
+        let diff = end - origin;
+        let dist = libm::sqrt((diff.x * diff.x + diff.y * diff.y + diff.z * diff.z) as f64);
+
+        let mut ray_buf = Vec::new();
+        if max_range > 0.0 && dist > max_range {
+            let dir = diff / (dist as f32);
+            let new_end = origin + dir * (max_range as f32);
+            if !compute_ray_keys(&self.grid, origin, new_end, &mut ray_buf) {
+                return false;
+            }
+            for k in ray_buf {
+                self.update_node(k, false, lazy_eval);
+            }
+            true
+        } else {
+            if !compute_ray_keys(&self.grid, origin, end, &mut ray_buf) {
+                return false;
+            }
+            for k in ray_buf {
+                self.update_node(k, false, lazy_eval);
+            }
+            self.update_node_coord(end, true, lazy_eval);
+            true
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Two-Phase Lock-Free 64-Shard Parallel Point Cloud Insertion
+    // -------------------------------------------------------------------------
+
+    /// Inserts a 3D point cloud using the lock-free 64-shard two-phase pipeline:
+    /// 1. **Phase 1:** Trace rays via dilated-Morton 3D DDA into cache-sized chunks, deduplicate
+    ///    with adaptive LSD radix sort in L2/L3 cache, and scatter into 64 depth-11 shard buckets.
+    /// 2. **Phase 2:** Process all 64 shards in parallel (radix sort + streaming zero-allocation
+    ///    Z-order merge + `OctetBlock` updates + depths `15 -> 11` pruning), then roll up the
+    ///    tiny top tree (`depths 10 -> 0`).
+    pub fn insert_point_cloud(
+        &mut self,
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        max_range: f64,
+        lazy_eval: bool,
+        discretize: bool,
+    ) {
+        if points.is_empty() {
+            return;
+        }
+
+        #[cfg(feature = "rayon")]
+        if points.len() >= RAYON_PARALLEL_THRESHOLD && rayon::current_num_threads() > 1 {
+            self.insert_point_cloud_parallel_inner(
+                points,
+                sensor_origin,
+                None,
+                max_range,
+                lazy_eval,
+                discretize,
+            );
+            return;
+        }
+
+        self.insert_point_cloud_single_thread_inner(
+            points,
+            sensor_origin,
+            None,
+            max_range,
+            lazy_eval,
+            discretize,
+        );
+    }
+
+    /// Inserts a point cloud with a fused SIMD sensor-to-world transform (`Mat4::transform_point3a`).
+    pub fn insert_point_cloud_with_transform(
+        &mut self,
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        frame_transform: Mat4,
+        max_range: f64,
+        lazy_eval: bool,
+        discretize: bool,
+    ) {
+        if points.is_empty() {
+            return;
+        }
+
+        let world_origin = frame_transform.transform_point3a(sensor_origin);
+
+        #[cfg(feature = "rayon")]
+        if points.len() >= RAYON_PARALLEL_THRESHOLD && rayon::current_num_threads() > 1 {
+            self.insert_point_cloud_parallel_inner(
+                points,
+                world_origin,
+                Some(frame_transform),
+                max_range,
+                lazy_eval,
+                discretize,
+            );
+            return;
+        }
+
+        self.insert_point_cloud_single_thread_inner(
+            points,
+            world_origin,
+            Some(frame_transform),
+            max_range,
+            lazy_eval,
+            discretize,
+        );
+    }
+
+    /// Forces single-threaded point-cloud insertion (for fair 1-core vs C++ benchmarks).
+    pub fn insert_point_cloud_single_thread(
+        &mut self,
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        max_range: f64,
+        lazy_eval: bool,
+        discretize: bool,
+    ) {
+        if points.is_empty() {
+            return;
+        }
+        self.insert_point_cloud_single_thread_inner(
+            points,
+            sensor_origin,
+            None,
+            max_range,
+            lazy_eval,
+            discretize,
+        );
+    }
+
+    fn clear_shard_buckets(&mut self) {
+        for b in self.free_buckets.iter_mut() {
+            b.clear();
+        }
+        for b in self.hit_buckets.iter_mut() {
+            b.clear();
+        }
+    }
+
+    fn insert_point_cloud_single_thread_inner(
+        &mut self,
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        transform: Option<Mat4>,
+        max_range: f64,
+        lazy_eval: bool,
+        discretize: bool,
+    ) {
+        let discrete_buf: Vec<Vec3A>;
+        let (scan_points, active_transform): (&[Vec3A], Option<Mat4>) = if discretize {
+            discrete_buf = self.discretize_points(points, transform);
+            (&discrete_buf, None)
+        } else {
+            (points, transform)
+        };
+
+        self.clear_shard_buckets();
+
+        let grid = self.grid;
+        let bbx = if self.use_bbx_limit {
+            Some((
+                self.bbx_min,
+                self.bbx_max,
+                self.bbx_min_key,
+                self.bbx_max_key,
+            ))
+        } else {
+            None
+        };
+
+        // Process rays in L2/L3-cache-friendly chunks with a persistent 32 KB L1 direct-mapped
+        // dedup filter that drops 80–95% of overlapping free voxels before RAM writes & radix sort!
+        const CHUNK: usize = 2048;
+        let mut chunk_free = Vec::with_capacity(CHUNK * 16);
+        let mut chunk_hits = Vec::with_capacity(CHUNK);
+        let mut radix_scratch = Vec::new();
+        let mut l1_free_seen = alloc::boxed::Box::new([0u64; L1_FILTER_LEN]);
+
+        for chunk in scan_points.chunks(CHUNK) {
+            chunk_free.clear();
+            chunk_hits.clear();
+            trace_point_slice(
+                &grid,
+                chunk,
+                sensor_origin,
+                active_transform,
+                max_range,
+                bbx,
+                &mut l1_free_seen,
+                &mut chunk_free,
+                &mut chunk_hits,
+            );
+            radix_sort_and_dedup(&mut chunk_free, &mut radix_scratch);
+            radix_sort_and_dedup(&mut chunk_hits, &mut radix_scratch);
+
+            for &mk in &chunk_free {
+                self.free_buckets[shard_id_for_key(mk)].push(mk);
+            }
+            for &mk in &chunk_hits {
+                self.hit_buckets[shard_id_for_key(mk)].push(mk);
+            }
+        }
+
+        self.storage.apply_sharded_scan(
+            &mut self.free_buckets,
+            &mut self.hit_buckets,
+            self.prob_miss_log,
+            self.prob_hit_log,
+            self.clamping_thres_min,
+            self.clamping_thres_max,
+            lazy_eval,
+            false,
+        );
+
+        if self.change_detection_enabled {
+            let thres = self.occ_prob_thres_log;
+            for bucket in self.free_buckets.iter().chain(self.hit_buckets.iter()) {
+                for &mk in bucket {
+                    let k = mk.to_key();
+                    if let Some((_, n)) = self.storage.search(k, TREE_DEPTH) {
+                        self.changed_keys.insert(k, n.log_odds >= thres);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "rayon")]
+    fn insert_point_cloud_parallel_inner(
+        &mut self,
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        transform: Option<Mat4>,
+        max_range: f64,
+        lazy_eval: bool,
+        discretize: bool,
+    ) {
+        let discrete_buf: Vec<Vec3A>;
+        let (scan_points, active_transform): (&[Vec3A], Option<Mat4>) = if discretize {
+            discrete_buf = self.discretize_points(points, transform);
+            (&discrete_buf, None)
+        } else {
+            (points, transform)
+        };
+
+        self.clear_shard_buckets();
+
+        let grid = self.grid;
+        let bbx = if self.use_bbx_limit {
+            Some((
+                self.bbx_min,
+                self.bbx_max,
+                self.bbx_min_key,
+                self.bbx_max_key,
+            ))
+        } else {
+            None
+        };
+
+        let num_threads = rayon::current_num_threads().max(1);
+        let chunk_size = (scan_points.len() / (num_threads * 4)).clamp(128, 2048);
+
+        // Phase 1: Parallel dilated-Morton DDA + per-thread 32 KB L1 dedup filter +
+        // L3-cache radix dedup + in-worker 64-shard partition (zero serial scatter!).
+        let chunks: Vec<PartitionedChunk> = scan_points
+            .par_chunks(chunk_size)
+            .map_init(
+                || alloc::boxed::Box::new([0u64; L1_FILTER_LEN]),
+                |l1_free_seen, chunk| {
+                    let mut local_free = Vec::with_capacity(chunk.len() * 16);
+                    let mut local_hits = Vec::with_capacity(chunk.len());
+                    let mut scratch = Vec::new();
+                    trace_point_slice(
+                        &grid,
+                        chunk,
+                        sensor_origin,
+                        active_transform,
+                        max_range,
+                        bbx,
+                        l1_free_seen,
+                        &mut local_free,
+                        &mut local_hits,
+                    );
+                    radix_sort_and_dedup(&mut local_free, &mut scratch);
+                    radix_sort_and_dedup(&mut local_hits, &mut scratch);
+                    PartitionedChunk::from_deduped(&local_free, &local_hits)
+                },
+            )
+            .collect();
+
+        // Phase 2: All 64 shards pull their own slices directly in parallel, then run radix sort +
+        // streaming OctetBlock updates + depths 15..11 pruning completely lock-free!
+        self.storage.apply_partitioned_chunks(
+            &chunks,
+            self.prob_miss_log,
+            self.prob_hit_log,
+            self.clamping_thres_min,
+            self.clamping_thres_max,
+            lazy_eval,
+            true,
+        );
+
+        if self.change_detection_enabled {
+            let thres = self.occ_prob_thres_log;
+            for chunk in &chunks {
+                for &mk in chunk.free_data.iter().chain(chunk.hit_data.iter()) {
+                    let k = mk.to_key();
+                    if let Some((_, n)) = self.storage.search(k, TREE_DEPTH) {
+                        self.changed_keys.insert(k, n.log_odds >= thres);
+                    }
+                }
+            }
+        }
+    }
+
+    fn discretize_points(&self, points: &[Vec3A], transform: Option<Mat4>) -> Vec<Vec3A> {
+        let mut seen: HashSet<OcTreeKey, FxBuildHasher> =
+            HashSet::with_capacity_and_hasher(points.len(), FxBuildHasher);
+        let mut out = Vec::with_capacity(points.len());
+        for &raw_p in points {
+            let p = match transform {
+                Some(m) => m.transform_point3a(raw_p),
+                None => raw_p,
+            };
+            if let Some(k) = self.grid.coord_to_key_checked(p) {
+                if seen.insert(k) {
+                    out.push(self.grid.key_to_coord(k));
+                }
+            }
+        }
+        out
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn trace_point_slice(
+    grid: &GridParams,
+    points: &[Vec3A],
+    sensor_origin: Vec3A,
+    transform: Option<Mat4>,
+    max_range: f64,
+    bbx: Option<(Vec3A, Vec3A, OcTreeKey, OcTreeKey)>,
+    l1_free_seen: &mut [u64; L1_FILTER_LEN],
+    free_out: &mut Vec<MortonKey>,
+    hit_out: &mut Vec<MortonKey>,
+) {
+    let use_max_range = max_range >= 0.0;
+
+    for &raw_p in points {
+        let p = match transform {
+            Some(m) => m.transform_point3a(raw_p),
+            None => raw_p,
+        };
+
+        let diff = p - sensor_origin;
+        // Exact match to C++ `Vector3::norm()` = `sqrt((double)(dx*dx + dy*dy + dz*dz))`
+        let norm_sq_f32 = diff.x * diff.x + diff.y * diff.y + diff.z * diff.z;
+        let dist = libm::sqrt(norm_sq_f32 as f64);
+        let exceeds_max = use_max_range && dist > max_range;
+
+        match bbx {
+            None => {
+                if !exceeds_max {
+                    trace_ray_morton_with(grid, sensor_origin, p, |mk| {
+                        push_l1_dedup(free_out, l1_free_seen, mk);
+                    });
+                    if let Some(k) = grid.coord_to_key_checked(p) {
+                        hit_out.push(MortonKey::from_key(k));
+                    }
+                } else {
+                    let dir = if dist > 0.0 {
+                        diff / (dist as f32)
+                    } else {
+                        diff
+                    };
+                    let new_end = sensor_origin + dir * (max_range as f32);
+                    trace_ray_morton_with(grid, sensor_origin, new_end, |mk| {
+                        push_l1_dedup(free_out, l1_free_seen, mk);
+                    });
+                }
+            }
+            Some((bbx_min, bbx_max, bbx_min_key, bbx_max_key)) => {
+                let in_bbx = p.x >= bbx_min.x
+                    && p.y >= bbx_min.y
+                    && p.z >= bbx_min.z
+                    && p.x <= bbx_max.x
+                    && p.y <= bbx_max.y
+                    && p.z <= bbx_max.z;
+
+                if in_bbx && !exceeds_max {
+                    if let Some(k) = grid.coord_to_key_checked(p) {
+                        hit_out.push(MortonKey::from_key(k));
+                    }
+                }
+
+                let new_end = if exceeds_max {
+                    let dir = if dist > 0.0 {
+                        diff / (dist as f32)
+                    } else {
+                        diff
+                    };
+                    sensor_origin + dir * (max_range as f32)
+                } else {
+                    p
+                };
+
+                trace_ray_morton_bbx_with(
+                    grid,
+                    sensor_origin,
+                    new_end,
+                    bbx_min_key,
+                    bbx_max_key,
+                    |mk| push_l1_dedup(free_out, l1_free_seen, mk),
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_constants_match_upstream() {
+        let tree = OcTree::new(0.1);
+        assert!((tree.prob_hit_log() - 0.84729785).abs() < 1e-5);
+        assert!((tree.prob_miss_log() - (-0.4054651)).abs() < 1e-5);
+        assert!((tree.occupancy_thres_log() - 0.0).abs() < 1e-6);
+        assert!((tree.clamping_thres_min_log() - (-2.0000248)).abs() < 1e-4);
+        assert!((tree.clamping_thres_max_log() - 3.5110226).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_insert_point_cloud_single_and_parallel_identical() {
+        let mut pts = Vec::new();
+        for ix in -10..=10 {
+            for iy in -10..=10 {
+                pts.push(Vec3A::new(ix as f32 * 0.25, iy as f32 * 0.25, 2.0));
+            }
+        }
+        let origin = Vec3A::new(0.0, 0.0, 0.0);
+
+        let mut t_single = OcTree::new(0.1);
+        t_single.insert_point_cloud_single_thread(&pts, origin, -1.0, false, false);
+
+        let mut t_par = OcTree::new(0.1);
+        t_par.insert_point_cloud(&pts, origin, -1.0, false, false);
+
+        assert_eq!(t_single.len(), t_par.len());
+        assert_eq!(t_single.num_leaf_nodes(), t_par.num_leaf_nodes());
+
+        for (k, v) in t_single.iter_leaves() {
+            let pv = t_par
+                .storage()
+                .get(k)
+                .expect("leaf present in parallel tree");
+            assert_eq!(v.log_odds, pv.log_odds);
+        }
+    }
+
+    #[test]
+    fn test_cast_ray_and_batch_hits_occupied_wall() {
+        let mut tree = OcTree::new(0.1);
+        tree.insert_ray(
+            Vec3A::new(0.05, 0.05, 0.05),
+            Vec3A::new(1.05, 0.05, 0.05),
+            -1.0,
+            false,
+        );
+        let hit = tree
+            .cast_ray(
+                Vec3A::new(0.05, 0.05, 0.05),
+                Vec3A::new(1.0, 0.0, 0.0),
+                false,
+                10.0,
+            )
+            .expect("should hit wall");
+        assert!((hit.x - 1.05).abs() < 1e-5);
+
+        let dirs = alloc::vec![Vec3A::new(1.0, 0.0, 0.0); 256];
+        let batch =
+            tree.cast_ray_batch_from_origin(Vec3A::new(0.05, 0.05, 0.05), &dirs, false, 10.0);
+        assert_eq!(batch.len(), 256);
+        assert!(batch.iter().all(|h| h.is_some()));
+    }
+
+    #[test]
+    fn test_iter_leaves_bbx_matches_full_filter() {
+        let mut tree = OcTree::new(0.1);
+        for ix in -10..=10 {
+            for iy in -10..=10 {
+                tree.update_node_coord(
+                    Vec3A::new(ix as f32 * 0.1 + 0.05, iy as f32 * 0.1 + 0.05, 0.05),
+                    true,
+                    false,
+                );
+            }
+        }
+        let min = Vec3A::new(-0.3, -0.3, 0.0);
+        let max = Vec3A::new(0.3, 0.3, 0.1);
+        let bbx_count = tree.iter_leaves_bbx(min, max).count();
+        assert!(bbx_count > 0 && bbx_count < tree.num_leaf_nodes());
+
+        let min_k = tree.coord_to_key(min);
+        let max_k = tree.coord_to_key(max);
+        for (mk, _) in tree.iter_leaves_bbx(min, max) {
+            let d = mk.depth();
+            let shift = (TREE_DEPTH - d) as u32;
+            let span = ((1u32 << shift) - 1) as u16;
+            let base = MortonKey::from_parts(mk.payload() << (3 * shift), TREE_DEPTH).to_key();
+            assert!((base.0[0] | span) >= min_k.0[0] && base.0[0] <= max_k.0[0]);
+            assert!((base.0[1] | span) >= min_k.0[1] && base.0[1] <= max_k.0[1]);
+            assert!((base.0[2] | span) >= min_k.0[2] && base.0[2] <= max_k.0[2]);
+        }
+    }
+}

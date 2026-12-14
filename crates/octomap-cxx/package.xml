@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>octomap_rs_cxx</name>
+  <version>0.1.0</version>
+  <description>Drop-in Rust Morton-coded OctoMap C++ / ROS 2 FFI library (octomap-rs)</description>
+  <maintainer email="maintainers@octomap-rs.org">octomap-rs contributors</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>octomap_msgs</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

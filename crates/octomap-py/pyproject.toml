@@ -1,0 +1,35 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "octomap-rs"
+version = "0.1.0"
+description = "Drop-in, cache-linear 3D probabilistic occupancy octree & ESDF engine (Rust + zero-copy NumPy)"
+readme = "../../README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22"]
+license = { text = "BSD-3-Clause" }
+keywords = ["octomap", "octree", "robotics", "slam", "esdf", "3d-mapping", "ros2", "moveit"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: BSD License",
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/octomap-rs/octomap-rs"
+Repository = "https://github.com/octomap-rs/octomap-rs"
+
+[tool.maturin]
+module-name = "octomap_rs"
+features = ["pyo3/extension-module"]
+include = ["octomap_rs.pyi"]

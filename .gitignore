@@ -1,0 +1,15 @@
+/target/
+/crates/octomap-py/target/
+/fuzz/target/
+/golden-master/build/
+/.venv/
+**/__pycache__/
+*.pyc
+*.so
+*.dylib
+*.dll
+*.pyd
+.DS_Store
+*.swp
+/Cargo.lock
+/crates/octomap-py/Cargo.lock

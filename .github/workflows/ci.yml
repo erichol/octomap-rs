@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-check-and-test:
+    name: Rust Build, Test, Clippy & no_std
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Verify #![no_std] + alloc core compilation
+        run: cargo check -p octomap-core --no-default-features
+
+      - name: Verify serde feature
+        run: cargo check -p octomap-core --features serde
+
+      - name: Run workspace unit & integration tests
+        run: cargo test --workspace --release
+
+  golden-master-diff:
+    name: Golden Master C++ 1.10 Differential Parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake g++
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clone upstream OctoMap v1.10.0
+        run: git clone --depth 1 --branch v1.10.0 https://github.com/OctoMap/octomap.git /tmp/octomap-cpp
+
+      - name: Build & run C++ Golden Master harness
+        run: |
+          cmake -S golden-master -B golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp -DCMAKE_CXX_FLAGS="-O3 -ffp-contract=off"
+          cmake --build golden-master/build -j
+          ./golden-master/build/dump_golden --dump golden-master/build golden-master/fixtures
+
+      - name: Run Rust CLI graph2tree on spherical_scan.graph
+        run: |
+          cargo run --release -p octomap-cli -- graph2tree \
+            -i golden-master/fixtures/spherical_scan.graph \
+            -o golden-master/build/rust_spherical.bt \
+            -r 0.05
+
+      - name: Verify 100% byte-for-byte parity with C++ OctoMap 1.10
+        run: cargo test --test golden_master --release -- --nocapture
+
+  python-and-cxx-asan:
+    name: Python Bindings & C++17 ASan/UBSan Drop-In Compat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install maturin & numpy
+        run: pip install maturin numpy
+
+      - name: Build & test octomap-py
+        run: |
+          (cd crates/octomap-py && maturin develop --release)
+          python3 -m unittest -v crates/octomap-py/tests/test_octomap_py.py
+
+      - name: Build octomap-cxx & run C++17 ASan/UBSan consumer + compat test
+        run: |
+          cargo build --release -p octomap-cxx
+          c++ -O2 -g -std=c++17 -fsanitize=address,undefined \
+            -Icrates/octomap-cxx/include \
+            crates/octomap-cxx/tests/cpp_consumer_test.cpp \
+            target/release/liboctomap_cxx.a -lpthread -ldl -lm \
+            -o /tmp/cpp_consumer_asan
+          /tmp/cpp_consumer_asan

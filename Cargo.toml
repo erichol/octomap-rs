@@ -1,0 +1,70 @@
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/octomap-core",
+    "crates/octomap-cli",
+    "crates/octomap-cxx",
+]
+exclude = ["fuzz", "crates/octomap-py"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+authors = ["octomap-rs contributors"]
+repository = "https://github.com/octomap-rs/octomap-rs"
+description = "Cache-linear, Morton-coded 3D probabilistic occupancy engine in Rust"
+
+[workspace.dependencies]
+glam = { version = "0.29", default-features = false, features = ["libm", "bytemuck"] }
+hashbrown = { version = "0.15", default-features = false, features = ["inline-more", "default-hasher"] }
+rustc-hash = { version = "2.1", default-features = false }
+bytemuck = { version = "1.21", default-features = false, features = ["derive"] }
+byteorder = { version = "1.5", default-features = false }
+libm = "0.2"
+rayon = "1.10"
+serde = { version = "1.0", default-features = false, features = ["derive", "alloc"] }
+clap = { version = "4.5", features = ["derive"] }
+memmap2 = "0.9"
+cxx = "1.0"
+cxx-build = "1.0"
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[package]
+name = "octomap-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description.workspace = true
+readme = "README.md"
+keywords = ["octomap", "octree", "robotics", "slam", "esdf"]
+categories = ["algorithms", "data-structures", "science::robotics"]
+
+[dependencies]
+octomap-core = { path = "crates/octomap-core", version = "0.1.0" }
+
+[dev-dependencies]
+criterion.workspace = true
+glam = { workspace = true, features = ["std"] }
+rayon.workspace = true
+
+[[bench]]
+name = "single_core_vs_cpp"
+harness = false
+
+[[bench]]
+name = "multicore_scaling"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
