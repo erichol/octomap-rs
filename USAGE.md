@@ -1,0 +1,148 @@
+# Usage Guide
+
+`octomap-rs` runs compiled Rust underneath and exposes native bindings for **C++ / ROS 2**, **Python / NumPy**, **Rust**, and a **CLI**.
+
+---
+
+## 1. C++ & ROS 2 (`octomap-cxx`)
+
+Drop [crates/octomap-cxx](crates/octomap-cxx) into any CMake or ROS 2 `colcon` workspace (ships with [CMakeLists.txt](crates/octomap-cxx/CMakeLists.txt), [package.xml](crates/octomap-cxx/package.xml), [octomap_rs_compat.hpp](crates/octomap-cxx/include/octomap_rs_compat.hpp), and [octomap_rs_server_node.cpp](crates/octomap-cxx/src/octomap_rs_server_node.cpp)).
+
+### Drop-in replacement in existing C++ code
+```cpp
+#include "octomap_rs_compat.hpp"
+using namespace octomap_rs::compat;
+
+OcTree tree(0.05);
+tree.setProbHit(0.7);
+tree.setProbMiss(0.4);
+
+Pointcloud cloud;
+cloud.push_back(1.0f, 0.0f, 0.5f);
+tree.insertPointCloud(cloud, point3d(0, 0, 0), /*maxrange=*/20.0);
+
+// Queries, raycasting & leaf iteration (same API as OctoMap 1.10)
+if (auto n = tree.search(1.0f, 0.0f, 0.5f)) {
+    bool occ = tree.isNodeOccupied(*n);
+}
+point3d hit;
+tree.castRay(point3d(0, 0, 0), point3d(1, 0, 0.5f), hit, /*ignoreUnknown=*/true, 20.0);
+
+for (auto it = tree.begin_leafs_bbx(point3d(-2, -2, 0), point3d(2, 2, 2)),
+          end = tree.end_leafs_bbx(); it != end; ++it) {
+    if (tree.isNodeOccupied(*it)) { auto c = it.getCoordinate(); }
+}
+
+// 3D ESDF (replaces DynamicEDTOctomap) & 2D Nav2 OccupancyGrid
+auto esdf = tree.computeEsdfBbx(point3d(-4, -4, 0), point3d(4, 4, 2.5), 3.0f, false, /*signed=*/true);
+float dist = 0.0f;
+point3d grad;
+esdf.getDistanceAndGradient(point3d(0.5f, 0.0f, 0.5f), dist, grad);
+
+auto g2d = tree.toOccupancyGrid2D(0.1f, 1.8f, {-10.0f, -10.0f}, {10.0f, 10.0f});
+
+// .bt / .ot files & ROS 2 octomap_msgs payloads
+tree.writeBinary("map.bt");
+auto ros_bytes = tree.toRosMsgBinary();
+```
+
+### Drop-in ROS 2 `octomap_rs_server` node
+```bash
+colcon build --packages-select octomap_rs
+ros2 run octomap_rs octomap_rs_server --ros-args -p resolution:=0.05 -p max_range:=20.0
+```
+Subscribes to `/cloud_in` (`sensor_msgs/PointCloud2`) and publishes the exact same `/octomap_binary`, `/octomap_full`, and `/projected_map` topics as upstream `octomap_server`.
+
+---
+
+## 2. Python & Zero-Copy NumPy (`octomap-py`)
+
+```bash
+pip install octomap-rs
+# Or build from source:
+cd crates/octomap-py && maturin develop --release
+```
+
+```python
+import numpy as np
+import octomap_rs
+
+tree = octomap_rs.OcTree(0.05)
+tree.insert_point_cloud(points_nx3, origin=(0.0, 0.0, 0.0), max_range=20.0)
+
+# Parallel vectorized queries (GIL-released, zero-copy NumPy input)
+hits, hit_mask = tree.cast_ray_batch((0.0, 0.0, 0.0), dirs_nx3, ignore_unknown=True, max_range=20.0)
+log_odds, known, occupied = tree.search_batch(query_points_nx3)
+
+# Parallel exact 3D ESDF + gradients
+esdf = tree.compute_esdf_bbx((-4, -4, 0), (4, 4, 2.5), max_dist=3.0, signed=True)
+dists, grads = esdf.query_gradient_batch(traj_points_nx3)
+volume_zyx = esdf.to_numpy()
+
+# 2D Nav2 OccupancyGrid (-1 unknown, 0 free, 100 occupied)
+grid_2d, origin_xy, res = tree.to_occupancy_grid_2d(z_min=0.1, z_max=1.8)
+
+# Frontier exploration, normals, RGB & temporal decay
+unknown_centers = tree.get_unknown_leaf_centers((-2, -2, 0), (2, 2, 2))
+normals = tree.get_normals((1.0, 0.0, 0.5))
+
+st = octomap_rs.OcTreeStamped(0.05)
+st.insert_point_cloud_stamped(points_nx3, timestamp=100, origin=(0, 0, 0), max_range=20.0)
+st.degrade_outdated_nodes_at(current_time=200, time_thres=30)
+```
+
+Full type stubs live in [crates/octomap-py/octomap_rs.pyi](crates/octomap-py/octomap_rs.pyi).
+
+---
+
+## 3. Rust (`octomap-core`)
+
+```bash
+cargo add octomap-core
+# Embedded / #![no_std] + alloc (no OS threads):
+cargo add octomap-core --no-default-features
+```
+
+```rust
+use glam::Vec3A;
+use octomap_core::{Color, ColorOcTree, OcTree, OcTreeStamped};
+
+let mut tree = OcTree::new(0.05);
+tree.insert_point_cloud(&points, Vec3A::ZERO, 20.0, false, false);
+
+let esdf = tree.compute_esdf_signed_bbx(Vec3A::splat(-4.0), Vec3A::splat(4.0), 3.0, false);
+let (dist, grad) = esdf.distance_and_gradient(Vec3A::new(1.0, 0.0, 0.5)).unwrap();
+
+let grid = tree.to_occupancy_grid_2d_auto(0.1, 1.8);
+tree.write_bt_file("map.bt")?;
+```
+
+---
+
+## 4. Controlling Parallelism / CPU Threads
+
+By default, parallel operations use all CPU cores via Rayon. To cap threads or run strictly single-threaded:
+
+- **Environment variable (C++, ROS 2, Python, Rust):**
+  ```bash
+  RAYON_NUM_THREADS=1 ./my_node
+  RAYON_NUM_THREADS=4 python3 script.py
+  ```
+- **Runtime API (call once before the first parallel call):**
+  - C++: `octomap_rs::compat::setNumThreads(4);`
+  - Python: `octomap_rs.set_num_threads(4)`
+- **Rust compile-time (no thread pool):**
+  ```toml
+  octomap-core = { version = "0.1", default-features = false, features = ["std"] }
+  ```
+
+---
+
+## 5. CLI (`octomap-cli`)
+
+```bash
+cargo run --release -p octomap-cli -- graph2tree -i golden-master/fixtures/spherical_scan.graph -o map.bt -r 0.05
+cargo run --release -p octomap-cli -- inspect map.bt
+cargo run --release -p octomap-cli -- convert -i map.ot -o map.bt
+cargo run --release -p octomap-cli -- benchmark -r 0.05 -p 100000 -t 8
+```
