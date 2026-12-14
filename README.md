@@ -27,6 +27,8 @@
 
 ## How to use
 
+![1-to-1 migration from C++ OctoMap 1.10 to Rust octomap-rs](assets/cpp_to_rust_1to1.png)
+
 ### Python (Zero-Copy NumPy)
 
 ```bash
