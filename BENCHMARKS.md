@@ -76,7 +76,22 @@ Run sequentially across [bench_stress.cpp](golden-master/bench_stress.cpp), [ben
 
 ---
 
-## 5. Architecture Highlights
+## 5. Real-Sensor-Rate Replay (`10 Hz` & `20 Hz` — Frame-Drop Benchmark)
+
+Replaying 32-beam (`32k` rays/scan) and 64-beam (`65k` rays/scan) LiDAR trajectories inside real **Freiburg Building 079** (`geb079.bt` @ `5cm`) on a fixed sensor clock with ROS 2 `BestEffort` (`queue_size=1`) drop-stale-scan semantics ([examples/replay_sensor_rate.py](examples/replay_sensor_rate.py) — also supports real Freiburg `.graph` and KITTI `.bin` + `poses.txt` sequences):
+
+| LiDAR Stream (`5cm`, Freiburg 079) | Engine | Mean / p95 Latency | Sustained Rate | Dropped @ **10 Hz** (`100ms`) | Dropped @ **20 Hz** (`50ms`) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **32-beam** (`50×31.6k` hits) | C++ OctoMap 1.10 (1c) | `135.2` / `182.5 ms` | `7.4 Hz` | `25/50` (**50.0%**) | `34/50` (**68.0%**) |
+| **32-beam** (`50×31.6k` hits) | **`octomap-rs` (1-core fair)** | **`45.6` / `48.1 ms`** | **`21.9 Hz`** | **`0/50` (0.0%)** | **`0/50` (0.0%)** |
+| **32-beam** (`50×31.6k` hits) | **`octomap-rs` (8-core)** | **`8.4` / `9.2 ms`** | **`119.0 Hz`** | **`0/50` (0.0%)** | **`0/50` (0.0%)** |
+| **64-beam** (`30×63.1k` hits) | C++ OctoMap 1.10 (1c) | `236.2` / `323.2 ms` | `4.2 Hz` | `19/30` (**63.3%**) | `24/30` (**80.0%**) |
+| **64-beam** (`30×63.1k` hits) | **`octomap-rs` (1-core fair)** | **`85.4` / `90.1 ms`** | **`11.7 Hz`** | **`0/30` (0.0%)** | `15/30` (50.0%) |
+| **64-beam** (`30×63.1k` hits) | **`octomap-rs` (8-core)** | **`15.2` / `16.8 ms`** | **`65.9 Hz`** | **`0/30` (0.0%)** | **`0/30` (0.0%)** |
+
+---
+
+## 6. Architecture Highlights
 
 | Subsystem | Legacy C++ OctoMap (`1.10`) | `octomap-rs` Engine | Advantage |
 | :--- | :--- | :--- | :--- |
@@ -88,10 +103,10 @@ Run sequentially across [bench_stress.cpp](golden-master/bench_stress.cpp), [ben
 
 ---
 
-## 6. Reproducing Tests, Benchmarks & Rerun Demo
+## 7. Reproducing Tests, Benchmarks & Rerun Demo
 
 ```bash
-# Rust tests (38 tests: unit, Golden Master C++ 1.10 parity, adversarial hardening, doc-test)
+# Rust tests (39 tests: unit, Golden Master C++ 1.10 parity, adversarial hardening, doc-test)
 cargo test --workspace --release
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p octomap-core --no-default-features
@@ -110,6 +125,11 @@ c++ -O2 -g -std=c++17 -fsanitize=address,undefined -Icrates/octomap-cxx/include 
 # Run Rust benchmarks (full-stack & 15-scenario stress suite)
 cargo run --release --example bench_stacks
 cargo run --release --example bench_stress
+
+# Real-sensor-rate LiDAR replay benchmark (10 Hz & 20 Hz frame-drop rate)
+python3 examples/replay_sensor_rate.py --geb079 --frames 50 --rays 32768 --res 0.05 --hz 10 20
+python3 examples/replay_sensor_rate.py --graph path/to/scans.graph --res 0.05 --hz 10 20
+python3 examples/replay_sensor_rate.py --kitti path/to/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
 
 # Interactive 3D side-by-side Rerun.io demo
 python3 examples/rerun_side_by_side_demo.py --frames 45 --points 20000 --res 0.08 --save demo_side_by_side.rrd
