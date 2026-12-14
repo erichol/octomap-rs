@@ -27,7 +27,9 @@
 
 ## How to use
 
-![1-to-1 migration from C++ OctoMap 1.10 to Rust octomap-rs](assets/cpp_to_rust_1to1.png)
+Keep your existing language — **Rust runs compiled underneath** (no Rust required for C++, ROS 2, or Python).
+
+![Keep your language: 2-line C++ drop-in swap, Python/NumPy, or pure Rust](assets/drop_in_comparison.png)
 
 ### Python (Zero-Copy NumPy)
 

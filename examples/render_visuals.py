@@ -247,20 +247,23 @@ def draw_highlighted_line(draw, x: int, y: int, line: str, font, lang: str):
 
     kw_cpp = {"auto", "bool", "float", "double", "using", "namespace", "true", "false"}
     kw_rs = {"let", "mut", "use", "true", "false"}
+    kw_py = {"import", "from", "True", "False"}
     types = {
         "octomap", "OcTree", "DynamicEDTOctomap", "Vec3A", "point3d",
         "octomap_rs", "compat",
     }
-    kw = kw_cpp if lang == "cpp" else kw_rs
+    kw = kw_cpp if lang == "cpp" else (kw_rs if lang == "rust" else kw_py)
 
     token_re = re.compile(
-        r'("//[^"]*"|"[^"]*"|\b\d+(?:\.\d+)?f?\b|\b[A-Za-z_][A-Za-z0-9_]*\b|//.*$|[^\s\w"]+|\s+)'
+        r'(#include|<[^>]+>|"[^"]*"|\b\d+(?:\.\d+)?f?\b|\b[A-Za-z_][A-Za-z0-9_]*\b|//.*$|#.*$|[^\s\w"<>]+|\s+)'
     )
     cx = x
     for tok in token_re.findall(line):
-        if tok.startswith("//"):
+        if tok.startswith("//") or (lang == "py" and tok.startswith("#")):
             col = (125, 133, 144)
-        elif tok.startswith('"'):
+        elif tok == "#include":
+            col = (255, 123, 114)
+        elif tok.startswith('"') or tok.startswith("<"):
             col = (165, 214, 255)
         elif tok in kw:
             col = (255, 123, 114)
@@ -276,132 +279,130 @@ def draw_highlighted_line(draw, x: int, y: int, line: str, font, lang: str):
         cx += draw.textlength(tok, font=font)
 
 
-def render_cpp_to_rust_1to1():
-    """Renders a crisp 1-to-1 side-by-side migration card: C++ OctoMap 1.10 <-> Rust octomap-rs."""
-    W, H = 1120, 560
+def render_drop_in_comparison():
+    """Renders a crystal-clear comparison: Stay in C++ (2-line swap) OR call from Python / Rust."""
+    W, H = 1120, 565
     img = Image.new("RGB", (W, H), (13, 17, 23))
     draw = ImageDraw.Draw(img)
 
     f_title = load_font(17, bold=True)
     f_sub = load_font(12, bold=False)
     f_head = load_font(13, bold=True)
-    f_tag = load_font(11, bold=True)
+    f_badge = load_font(11, bold=True)
     f_code = load_font(12, bold=False)
     f_sm = load_font(11, bold=False)
 
-    # Header
-    draw.text((24, 16), "1-to-1 Migration: C++ OctoMap 1.10  ->  Rust octomap-rs", fill=(240, 246, 252), font=f_title)
-    draw.text((24, 40), "Same concepts, same .bt/.ot map files — 8x-60x faster and up to 67% less RAM", fill=(139, 148, 158), font=f_sub)
+    # Title
+    draw.text((24, 16), "Keep Your Language — Rust Runs Compiled Underneath", fill=(240, 246, 252), font=f_title)
+    draw.text((24, 40), "Zero rewrite for C++ / ROS 2 (2-line swap)  •  Or call the exact same engine natively from Python or Rust", fill=(139, 148, 158), font=f_sub)
 
-    # Two side-by-side panels
-    lx0, rx0 = 24, 582
-    pw = 514
+    lx0, rx0 = 24, 584
+    pw = 512
+
+    # --- TOP HALF: 1-to-1 C++ -> C++ Drop-In Swap ---
     top_y = 68
-    bot_y = 448
+    top_bot = 352
 
-    # Panel frames
-    draw.rounded_rectangle([lx0, top_y, lx0 + pw, bot_y], radius=8, fill=(22, 27, 34), outline=(72, 42, 42), width=2)
-    draw.rounded_rectangle([rx0, top_y, rx0 + pw, bot_y], radius=8, fill=(22, 27, 34), outline=(35, 134, 92), width=2)
+    draw.rounded_rectangle([lx0, top_y, lx0 + pw, top_bot], radius=8, fill=(22, 27, 34), outline=(72, 42, 42), width=2)
+    draw.rounded_rectangle([rx0, top_y, rx0 + pw, top_bot], radius=8, fill=(22, 27, 34), outline=(35, 134, 92), width=2)
 
-    # Panel headers
     draw.rectangle([lx0 + 2, top_y + 2, lx0 + pw - 2, top_y + 34], fill=(38, 24, 27))
-    draw.text((lx0 + 14, top_y + 10), "Before: C++ OctoMap 1.10 + dynamicEDT3D", fill=(255, 148, 138), font=f_head)
-    draw.text((lx0 + pw - 118, top_y + 11), "1 core • legacy", fill=(180, 120, 120), font=f_sm)
+    draw.text((lx0 + 14, top_y + 10), "Before: Legacy C++ OctoMap 1.10", fill=(255, 148, 138), font=f_head)
+    draw.text((lx0 + pw - 118, top_y + 11), "1 core • pointer", fill=(180, 120, 120), font=f_sm)
 
     draw.rectangle([rx0 + 2, top_y + 2, rx0 + pw - 2, top_y + 34], fill=(18, 42, 34))
-    draw.text((rx0 + 14, top_y + 10), "After: Rust octomap-core", fill=(56, 235, 175), font=f_head)
-    draw.text((rx0 + pw - 148, top_y + 11), "all cores • drop-in", fill=(110, 210, 180), font=f_sm)
+    draw.text((rx0 + 14, top_y + 10), "After: Still 100% C++ (Rust Engine Inside)", fill=(56, 235, 175), font=f_head)
+    draw.text((rx0 + pw - 122, top_y + 11), "only 2 lines diff", fill=(110, 210, 180), font=f_sm)
 
-    # 1-to-1 aligned rows: (step_label, cpp_lines, rust_lines)
-    rows = [
-        (
-            "1. Create map",
-            ['octomap::OcTree tree(0.05);'],
-            ['let mut tree = OcTree::new(0.05);'],
-        ),
-        (
-            "2. Insert LiDAR scan",
-            ['tree.insertPointCloud(cloud, origin, 20.0);'],
-            ['tree.insert_point_cloud(&pts, origin, 20.0, false, false);'],
-        ),
-        (
-            "3. Query occupancy",
-            [
-                'auto* n = tree.search(1.0, 0.0, 0.5);',
-                'bool occ = n && tree.isNodeOccupied(n);',
-            ],
-            [
-                'let n = tree.search(Vec3A::new(1.0, 0.0, 0.5));',
-                'let occ = n.is_some_and(|v| tree.is_node_occupied(&v));',
-            ],
-        ),
-        (
-            "4. Raycast",
-            ['tree.castRay(origin, dir, hit, true, 20.0);'],
-            ['let hit = tree.cast_ray(origin, dir, true, 20.0);'],
-        ),
-        (
-            "5. 3D ESDF + gradient",
-            [
-                'DynamicEDTOctomap edt(3.0, &tree, min, max, false);',
-                'edt.update();  float d = edt.getDistance(p);',
-            ],
-            [
-                'let esdf = tree.compute_esdf_bbx(min, max, 3.0, false);',
-                'let (d, grad) = esdf.distance_and_gradient(p).unwrap();',
-            ],
-        ),
-        (
-            "6. Prune & save (.bt)",
-            ['tree.prune();  tree.writeBinary("map.bt");'],
-            ['tree.prune();  tree.write_bt_file("map.bt")?;'],
-        ),
+    # Diff lines 1 & 2 (highlighted red vs green)
+    ly = top_y + 42
+    lh = 24
+    # Line 1
+    draw.rectangle([lx0 + 2, ly, lx0 + pw - 2, ly + lh - 1], fill=(54, 24, 28))
+    draw.text((lx0 + 12, ly + 4), "- ", fill=(255, 123, 114), font=f_code)
+    draw_highlighted_line(draw, lx0 + 26, ly + 4, "#include <octomap/OcTree.h>", f_code, "cpp")
+
+    draw.rectangle([rx0 + 2, ly, rx0 + pw - 2, ly + lh - 1], fill=(18, 48, 36))
+    draw.text((rx0 + 12, ly + 4), "+ ", fill=(56, 235, 175), font=f_code)
+    draw_highlighted_line(draw, rx0 + 26, ly + 4, '#include "octomap_rs_compat.hpp"', f_code, "cpp")
+
+    # Line 2
+    ly2 = ly + lh
+    draw.rectangle([lx0 + 2, ly2, lx0 + pw - 2, ly2 + lh - 1], fill=(54, 24, 28))
+    draw.text((lx0 + 12, ly2 + 4), "- ", fill=(255, 123, 114), font=f_code)
+    draw_highlighted_line(draw, lx0 + 26, ly2 + 4, "using namespace octomap;", f_code, "cpp")
+
+    draw.rectangle([rx0 + 2, ly2, rx0 + pw - 2, ly2 + lh - 1], fill=(18, 48, 36))
+    draw.text((rx0 + 12, ly2 + 4), "+ ", fill=(56, 235, 175), font=f_code)
+    draw_highlighted_line(draw, rx0 + 26, ly2 + 4, "using namespace octomap_rs::compat;", f_code, "cpp")
+
+    # Center arrow on the 2 changed lines
+    mid_x = (lx0 + pw + rx0) // 2
+    draw.text((mid_x - 8, ly + 15), "->", fill=(56, 235, 175), font=f_head)
+
+    # Identical C++ lines (lines 3..8)
+    same_lines = [
+        ("OcTree tree(0.05);", "// same C++ API"),
+        ("tree.insertPointCloud(cloud, origin, 20.0);", "// runs Rust (all cores)"),
+        ("auto n = tree.search(1.0, 0.0, 0.5);", "// zero-copy FFI"),
+        ("bool occ = n && tree.isNodeOccupied(*n);", "// identical semantics"),
+        ("tree.castRay(origin, dir, hit, true, 20.0);", "// 14x faster raycast"),
+        ('tree.prune();  tree.writeBinary("map.bt");', "// byte-exact .bt/.ot"),
     ]
 
-    cy = top_y + 42
-    for idx, (label, cpp_lines, rs_lines) in enumerate(rows):
-        n_lines = max(len(cpp_lines), len(rs_lines))
-        row_h = 22 + n_lines * 18 + 8
+    # Subtle separator + "unchanged C++ code" label
+    sep_y = ly2 + lh + 8
+    draw.line([(lx0 + 14, sep_y), (lx0 + pw - 14, sep_y)], fill=(42, 49, 58), width=1)
+    draw.line([(rx0 + 14, sep_y), (rx0 + pw - 14, sep_y)], fill=(42, 49, 58), width=1)
+    draw.text((lx0 + 14, sep_y + 5), "Your existing C++ code (unchanged):", fill=(125, 133, 144), font=f_badge)
+    draw.text((rx0 + 14, sep_y + 5), "Exact same C++ code — now 8x-60x faster:", fill=(110, 210, 180), font=f_badge)
 
-        # Subtle alternating band inside both panels
-        band_col = (26, 32, 41) if idx % 2 == 1 else (22, 27, 34)
-        draw.rectangle([lx0 + 2, cy, lx0 + pw - 2, cy + row_h - 2], fill=band_col)
-        draw.rectangle([rx0 + 2, cy, rx0 + pw - 2, cy + row_h - 2], fill=band_col)
+    cy = sep_y + 26
+    for code, note in same_lines:
+        draw_highlighted_line(draw, lx0 + 26, cy, code, f_code, "cpp")
+        draw_highlighted_line(draw, rx0 + 26, cy, code, f_code, "cpp")
+        # Subtle right-aligned comment in right panel only
+        note_w = draw.textlength(note, font=f_sm)
+        draw.text((rx0 + pw - note_w - 12, cy + 1), note, fill=(95, 145, 128), font=f_sm)
+        cy += 26
 
-        # Step labels
-        draw.text((lx0 + 14, cy + 5), label, fill=(139, 148, 158), font=f_tag)
-        draw.text((rx0 + 14, cy + 5), label, fill=(139, 148, 158), font=f_tag)
+    # Equal sign between unchanged code sections
+    draw.text((mid_x - 4, sep_y + 92), "=", fill=(110, 118, 129), font=f_head)
 
-        # Center 1:1 arrow
-        mid_x = (lx0 + pw + rx0) // 2
-        mid_y = cy + row_h // 2 - 7
-        draw.text((mid_x - 8, mid_y), "->", fill=(56, 189, 248), font=f_head)
+    # --- BOTTOM HALF: Or call natively from Python or Rust ---
+    draw.text((24, 370), "Or call the exact same compiled engine natively from Python or Rust:", fill=(200, 210, 222), font=f_head)
 
-        # Code lines
-        for li, line in enumerate(cpp_lines):
-            draw_highlighted_line(draw, lx0 + 14, cy + 23 + li * 18, line, f_code, "cpp")
-        for li, line in enumerate(rs_lines):
-            draw_highlighted_line(draw, rx0 + 14, cy + 23 + li * 18, line, f_code, "rust")
+    bot_y0 = 396
+    bot_y1 = 544
 
-        cy += row_h
+    # Bottom-Left: Python
+    draw.rounded_rectangle([lx0, bot_y0, lx0 + pw, bot_y1], radius=8, fill=(22, 27, 34), outline=(48, 86, 128), width=2)
+    draw.rectangle([lx0 + 2, bot_y0 + 2, lx0 + pw - 2, bot_y0 + 32], fill=(20, 32, 48))
+    draw.text((lx0 + 14, bot_y0 + 9), "Python + Zero-Copy NumPy  (pip install octomap-rs)", fill=(56, 189, 248), font=f_head)
+    py_lines = [
+        "import octomap_rs",
+        "tree = octomap_rs.OcTree(0.05)",
+        "tree.insert_point_cloud(pts_nx3, origin, 20.0)",
+        "esdf = tree.compute_esdf_bbx(lo, hi, 3.0, signed=True)",
+    ]
+    for i, line in enumerate(py_lines):
+        draw_highlighted_line(draw, lx0 + 16, bot_y0 + 42 + i * 24, line, f_code, "py")
 
-    # Bottom callout: 2-line drop-in C++ swap
-    by = 464
-    bh = 78
-    draw.rounded_rectangle([lx0, by, rx0 + pw, by + bh], radius=8, fill=(22, 27, 34), outline=(48, 54, 61), width=1)
-    draw.text((lx0 + 14, by + 9), "Or stay in C++ / ROS 2 with zero rewrite — swap just 2 lines (octomap_rs_compat.hpp):", fill=(230, 237, 243), font=f_head)
-
-    # Red diff line
-    draw.rectangle([lx0 + 14, by + 31, rx0 + pw - 14, by + 50], fill=(54, 24, 28))
-    draw.text((lx0 + 22, by + 33), "- #include <octomap/OcTree.h>", fill=(255, 160, 155), font=f_code)
-    draw.text((lx0 + 330, by + 33), "using namespace octomap;", fill=(255, 160, 155), font=f_code)
-    # Green diff line
-    draw.rectangle([lx0 + 14, by + 52, rx0 + pw - 14, by + 71], fill=(18, 48, 36))
-    draw.text((lx0 + 22, by + 54), "+ #include \"octomap_rs_compat.hpp\"", fill=(110, 240, 185), font=f_code)
-    draw.text((lx0 + 330, by + 54), "using namespace octomap_rs::compat;", fill=(110, 240, 185), font=f_code)
+    # Bottom-Right: Rust
+    draw.rounded_rectangle([rx0, bot_y0, rx0 + pw, bot_y1], radius=8, fill=(22, 27, 34), outline=(120, 74, 42), width=2)
+    draw.rectangle([rx0 + 2, bot_y0 + 2, rx0 + pw - 2, bot_y0 + 32], fill=(42, 28, 20))
+    draw.text((rx0 + 14, bot_y0 + 9), "Pure Rust  (cargo add octomap-core  •  no_std ready)", fill=(251, 146, 60), font=f_head)
+    rs_lines = [
+        "use octomap_core::OcTree;",
+        "let mut tree = OcTree::new(0.05);",
+        "tree.insert_point_cloud(&pts, origin, 20.0, false, false);",
+        "let esdf = tree.compute_esdf_signed_bbx(lo, hi, 3.0, false);",
+    ]
+    for i, line in enumerate(rs_lines):
+        draw_highlighted_line(draw, rx0 + 16, bot_y0 + 42 + i * 24, line, f_code, "rust")
 
     os.makedirs("assets", exist_ok=True)
-    out = "assets/cpp_to_rust_1to1.png"
+    out = "assets/drop_in_comparison.png"
     img.save(out, optimize=True)
     print(f"Saved {out} ({os.path.getsize(out)/1024:.1f} KiB)")
 
@@ -409,4 +410,4 @@ def render_cpp_to_rust_1to1():
 if __name__ == "__main__":
     render_benchmarks_chart()
     render_esdf_and_grid2d_gif()
-    render_cpp_to_rust_1to1()
+    render_drop_in_comparison()
