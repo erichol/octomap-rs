@@ -1009,9 +1009,7 @@ impl OcTree {
                 return false;
             }
             for k in ray_buf {
-                if self.in_bbx_key(k) {
-                    self.update_node(k, false, lazy_eval);
-                }
+                self.update_node(k, false, lazy_eval);
             }
             true
         } else {
@@ -1019,15 +1017,9 @@ impl OcTree {
                 return false;
             }
             for k in ray_buf {
-                if self.in_bbx_key(k) {
-                    self.update_node(k, false, lazy_eval);
-                }
+                self.update_node(k, false, lazy_eval);
             }
-            if let Some(end_k) = self.grid.coord_to_key_checked(end) {
-                if self.in_bbx_key(end_k) {
-                    self.update_node(end_k, true, lazy_eval);
-                }
-            }
+            self.update_node_coord(end, true, lazy_eval);
             true
         }
     }
@@ -1593,17 +1585,18 @@ mod tests {
         assert!(tree.delete_node_coord(p));
         assert!(tree.search(p).is_none());
 
-        // BBX limit clips insert_ray
+        // BBX limit clips insert_point_cloud (matching upstream OccupancyOcTreeBase::computeUpdate)
         assert!(tree.set_bbx_min(Vec3A::new(0.0, 0.0, 0.0)));
         assert!(tree.set_bbx_max(Vec3A::new(0.5, 0.5, 0.5)));
         tree.use_bbx_limit(true);
         assert!(tree.bbx_set());
         assert!(tree.in_bbx(Vec3A::new(0.2, 0.2, 0.2)));
         assert!(!tree.in_bbx(Vec3A::new(0.9, 0.2, 0.2)));
-        tree.insert_ray(
+        tree.insert_point_cloud(
+            &[Vec3A::new(0.95, 0.15, 0.15)],
             Vec3A::new(0.15, 0.15, 0.15),
-            Vec3A::new(0.95, 0.15, 0.15),
             -1.0,
+            false,
             false,
         );
         assert!(tree.search(Vec3A::new(0.95, 0.15, 0.15)).is_none());

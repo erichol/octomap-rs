@@ -304,8 +304,12 @@ class TestOctoMapPyHardening(unittest.TestCase):
         self.assertTrue(t.bbx_set())
         self.assertTrue(t.in_bbx(0.2, 0.2, 0.2))
         self.assertFalse(t.in_bbx(0.9, 0.2, 0.2))
-        t.insert_point_cloud_rays(np.array([[0.95, 0.15, 0.15]], dtype=np.float32), (0.15, 0.15, 0.15))
+        pt_out = np.array([[0.95, 0.15, 0.15]], dtype=np.float32)
+        t.insert_point_cloud(pt_out, (0.15, 0.15, 0.15))
         self.assertIsNone(t.search(0.95, 0.15, 0.15))
+        t.use_bbx_limit(False)
+        t.insert_point_cloud_rays(pt_out, (0.15, 0.15, 0.15))
+        self.assertIsNotNone(t.search(0.95, 0.15, 0.15))
 
 
 if __name__ == "__main__":

@@ -46,6 +46,8 @@ pub mod io_ot;
 pub mod key;
 pub mod morton;
 pub mod octree;
+#[cfg(any(test, kani))]
+mod proofs;
 pub mod radix;
 pub mod stamped;
 pub mod storage;

@@ -234,8 +234,11 @@ int main() {
         assert(full.bbxSet() && full.inBBX(point3d(0.2f, 0.2f, 0.2f)) && !full.inBBX(point3d(0.9f, 0.2f, 0.2f)));
         Pointcloud ray_cloud;
         ray_cloud.push_back(0.95f, 0.15f, 0.15f);
-        full.insertPointCloudRays(ray_cloud, point3d(0.15f, 0.15f, 0.15f), -1.0);
+        full.insertPointCloud(ray_cloud, point3d(0.15f, 0.15f, 0.15f), -1.0);
         assert(!full.search(0.95f, 0.15f, 0.15f).has_value());
+        full.useBBXLimit(false);
+        full.insertPointCloudRays(ray_cloud, point3d(0.15f, 0.15f, 0.15f), -1.0);
+        assert(full.search(0.95f, 0.15f, 0.15f).has_value());
     }
 
     std::cout << "CPP_CXX_ASAN_TEST_OK nodes=" << tree->size()

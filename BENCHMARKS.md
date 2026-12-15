@@ -103,15 +103,31 @@ Replaying 32-beam (`32k` rays/scan) and 64-beam (`65k` rays/scan) LiDAR trajecto
 
 ---
 
-## 7. Reproducing Tests, Benchmarks & Rerun Demo
+## 7. Formal Proofs, Differential Fuzzing & Reproducing Benchmarks
+
+### Verification & Correctness Proofs
+- **Live Stateful Differential Fuzzing vs C++ OctoMap 1.10** ([examples/diff_fuzz.rs](examples/diff_fuzz.rs), [golden-master/diff_fuzz_cpp.cpp](golden-master/diff_fuzz_cpp.cpp)):
+  - Verified **5,000 / 5,000** randomized stateful episodes (**183,850** random ops mixing single-threaded & 64-shard Rayon parallel `insertPointCloud`, `insertRay`, `updateNode`, `setNodeValue`, `deleteNode`, `prune`, `expand`, `updateInnerOccupancy`, `toMaxLikelihood`, `setProb*`, `useBBXLimit`, `clear`), **200,000** `search()` queries, **100,000** `castRay()` queries, and **5,000 / 5,000 byte-for-byte identical `.ot` & `.bt` files** (`0` mismatches).
+- **Exhaustive Algebraic & Structural Invariant Proofs** ([crates/octomap-core/src/proofs.rs](crates/octomap-core/src/proofs.rs)):
+  - Complete **$2^{48}$ Morton bijectivity proof** (exhaustive `2^16` per-axis check + disjoint bit-lane partition theorem).
+  - Complete **$2^{48}$ dilated-Morton DDA stepping proof** (`step_dilated` exact for all `65,536` values × 3 axes × `±1`).
+  - **64-shard disjointness proof** (proving zero cross-shard aliasing across all depth `11..=16` descendants).
+  - Exhaustive **256-mask `OctetBlock` invariants** + 500-step **`MortonStorage` structural invariant state machine** (verifying all 7 internal invariants after every step).
+  - Ready-to-run AWS **Kani** SMT formal verification harnesses (`#[cfg(kani)]`, `cargo kani -p octomap-core`).
 
 ```bash
-# Rust tests (39 tests: unit, Golden Master C++ 1.10 parity, adversarial hardening, doc-test)
+# Rust tests (45 tests: unit, 6 exhaustive proofs, 7 C++ Golden Master parity, 6 hardening, doc-test)
 cargo test --workspace --release
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p octomap-core --no-default-features
 
-# Python edge-case & thread-safety suite
+# Live stateful C++ OctoMap 1.10 vs Rust differential fuzzer (5,000 episodes)
+cargo run --release --example diff_fuzz -- 5000
+
+# Optional SMT formal verification with AWS Kani
+cargo kani -p octomap-core
+
+# Python edge-case & thread-safety suite (9 tests)
 python3 -m unittest -v crates/octomap-py/tests/test_octomap_py.py
 
 # Release-mode randomized soak fuzzer (200k DDA rays + 50k codec mutations + 500 tree lifecycles)

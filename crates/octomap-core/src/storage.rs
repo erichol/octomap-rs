@@ -1804,8 +1804,9 @@ impl MortonStorage {
                         self.adjust_top_pruned(child_depth, true, false);
                     }
                     if parent_depth == 0 {
+                        let root_was_pruned = self.top_pruned_depth_counts[0] > 0;
                         self.root_log_odds = collapsed_val;
-                        self.adjust_top_pruned(0, false, true);
+                        self.adjust_top_pruned(0, root_was_pruned, true);
                     } else {
                         dirty_next.push(DirtyChildUpdate {
                             child_key: parent_mk,
@@ -1817,8 +1818,9 @@ impl MortonStorage {
                     let max_lo = blk.max_log_odds();
                     self.top_blocks.insert(parent_mk, blk);
                     if parent_depth == 0 {
+                        let root_was_pruned = self.top_pruned_depth_counts[0] > 0;
                         self.root_log_odds = max_lo;
-                        self.adjust_top_pruned(0, true, false);
+                        self.adjust_top_pruned(0, root_was_pruned, false);
                     } else {
                         dirty_next.push(DirtyChildUpdate {
                             child_key: parent_mk,
@@ -2024,8 +2026,9 @@ impl MortonStorage {
             };
 
             if d == 0 {
+                let root_was_pruned = self.top_pruned_depth_counts[0] > 0;
                 self.root_log_odds = val;
-                self.adjust_top_pruned(0, !collapsed, collapsed);
+                self.adjust_top_pruned(0, root_was_pruned, collapsed);
                 break;
             }
 
@@ -2350,8 +2353,9 @@ impl MortonStorage {
             if now_empty {
                 self.remove_block(parent_mk);
                 if parent_mk.is_root() {
+                    let root_was_pruned = self.top_pruned_depth_counts[0] > 0;
                     self.root_exists = false;
-                    self.adjust_top_pruned(0, true, false);
+                    self.adjust_top_pruned(0, root_was_pruned, false);
                     return true;
                 }
                 cur = parent_mk;
@@ -2861,6 +2865,196 @@ impl<'a> Iterator for BbxLeafIter<'a> {
                 self.cur_block = blk;
                 self.cur_leaf_mask = leaf_mask;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+impl MortonStorage {
+    /// Exhaustively verifies every internal structural invariant of `MortonStorage`:
+    /// - empty-tree consistency (`!root_exists` => zero blocks & zero pruned counts)
+    /// - bitmask validity (`internal_mask & !child_mask == 0`, no empty blocks)
+    /// - exact parent <-> child block bijection across `top_blocks` and all 64 shards
+    /// - shard affinity (`shard_id_for_key(pk) == shard_idx` for every shard block)
+    /// - exact `pruned_depth_counts` & `pruned_depth_mask` tracking across all depths `0..16`
+    pub fn assert_structural_invariants(&self) {
+        if !self.root_exists {
+            assert!(
+                self.top_blocks.is_empty(),
+                "non-empty top_blocks when root_exists=false"
+            );
+            assert_eq!(self.top_pruned_depth_mask, 0);
+            assert_eq!(self.top_pruned_depth_counts, [0; 12]);
+            for (s, shard) in self.shards.iter().enumerate() {
+                assert!(
+                    shard.blocks.is_empty(),
+                    "non-empty shard {s} when root_exists=false"
+                );
+                assert_eq!(shard.pruned_depth_mask, 0);
+                assert_eq!(shard.pruned_depth_counts, [0; 16]);
+            }
+            return;
+        }
+
+        let mut expected_top_pruned = [0u32; 12];
+        if !self.top_blocks.contains_key(&MortonKey::ROOT) {
+            expected_top_pruned[0] = 1;
+        }
+
+        // Check every block in top_blocks
+        for (&pk, blk) in &self.top_blocks {
+            let pd = pk.depth();
+            assert!(
+                pd < SHARD_DEPTH,
+                "top_blocks contains invalid parent depth {pd}"
+            );
+            assert!(blk.child_mask != 0, "empty block in top_blocks at {pk:?}");
+            assert_eq!(
+                blk.internal_mask & !blk.child_mask,
+                0,
+                "internal bit set without child bit at {pk:?}"
+            );
+
+            // Parent link check (if pk != ROOT)
+            if pd > 0 {
+                let gp = pk.parent_unchecked();
+                let idx = pk.child_index();
+                let pblk = self
+                    .top_blocks
+                    .get(&gp)
+                    .expect("top_blocks child missing parent block");
+                assert!(pblk.has_child(idx), "parent missing child bit for {pk:?}");
+                assert!(
+                    pblk.is_internal(idx),
+                    "parent missing internal bit for {pk:?}"
+                );
+            }
+
+            let cd = pd + 1;
+            for i in 0..8u8 {
+                if !blk.has_child(i) {
+                    continue;
+                }
+                let child_mk = pk.child(i);
+                let has_child_block = if cd < SHARD_DEPTH {
+                    self.top_blocks.contains_key(&child_mk)
+                } else {
+                    self.shards[shard_id_for_key(child_mk)]
+                        .blocks
+                        .contains_key(&child_mk)
+                };
+                if blk.is_internal(i) {
+                    assert!(
+                        has_child_block,
+                        "internal slot at {child_mk:?} missing child block"
+                    );
+                } else {
+                    assert!(
+                        !has_child_block,
+                        "leaf slot at {child_mk:?} unexpectedly has child block"
+                    );
+                    expected_top_pruned[cd as usize] += 1;
+                }
+            }
+        }
+
+        assert_eq!(
+            self.top_pruned_depth_counts, expected_top_pruned,
+            "top_pruned_depth_counts drift"
+        );
+        let mut expected_top_mask = 0u16;
+        for (d, &c) in expected_top_pruned.iter().enumerate() {
+            if c > 0 {
+                expected_top_mask |= 1u16 << d;
+            }
+        }
+        assert_eq!(
+            self.top_pruned_depth_mask, expected_top_mask,
+            "top_pruned_depth_mask drift"
+        );
+
+        // Check every block across all 64 shards
+        for (s, shard) in self.shards.iter().enumerate() {
+            let mut expected_shard_pruned = [0u32; 16];
+            for (&pk, blk) in &shard.blocks {
+                let pd = pk.depth();
+                assert!(
+                    (SHARD_DEPTH..TREE_DEPTH).contains(&pd),
+                    "shard {s} contains invalid parent depth {pd}"
+                );
+                assert_eq!(
+                    shard_id_for_key(pk),
+                    s,
+                    "block {pk:?} stored in wrong shard {s}"
+                );
+                assert!(blk.child_mask != 0, "empty block in shard {s} at {pk:?}");
+                assert_eq!(
+                    blk.internal_mask & !blk.child_mask,
+                    0,
+                    "internal bit set without child bit in shard {s} at {pk:?}"
+                );
+
+                // Parent link check
+                let gp = pk.parent_unchecked();
+                let idx = pk.child_index();
+                let pblk = if pd == SHARD_DEPTH {
+                    self.top_blocks
+                        .get(&gp)
+                        .expect("shard root block missing depth-10 parent in top_blocks")
+                } else {
+                    shard
+                        .blocks
+                        .get(&gp)
+                        .expect("shard block missing parent in same shard")
+                };
+                assert!(pblk.has_child(idx), "parent missing child bit for {pk:?}");
+                assert!(
+                    pblk.is_internal(idx),
+                    "parent missing internal bit for {pk:?}"
+                );
+
+                let cd = pd + 1;
+                for i in 0..8u8 {
+                    if !blk.has_child(i) {
+                        continue;
+                    }
+                    let child_mk = pk.child(i);
+                    if cd == TREE_DEPTH {
+                        assert!(
+                            !blk.is_internal(i),
+                            "depth-16 leaf cannot be marked internal at {child_mk:?}"
+                        );
+                    } else {
+                        let has_child_block = shard.blocks.contains_key(&child_mk);
+                        if blk.is_internal(i) {
+                            assert!(
+                                has_child_block,
+                                "shard internal slot {child_mk:?} missing child block"
+                            );
+                        } else {
+                            assert!(
+                                !has_child_block,
+                                "shard leaf slot {child_mk:?} unexpectedly has child block"
+                            );
+                            expected_shard_pruned[cd as usize] += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                shard.pruned_depth_counts, expected_shard_pruned,
+                "shard {s} pruned_depth_counts drift"
+            );
+            let mut expected_smask = 0u16;
+            for (d, &c) in expected_shard_pruned.iter().enumerate() {
+                if c > 0 {
+                    expected_smask |= 1u16 << d;
+                }
+            }
+            assert_eq!(
+                shard.pruned_depth_mask, expected_smask,
+                "shard {s} pruned_depth_mask drift"
+            );
         }
     }
 }
