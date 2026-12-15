@@ -34,7 +34,10 @@ jobs:
       - name: Verify serde feature
         run: cargo check -p octomap-core --features serde
 
-      - name: Run workspace unit & integration tests
+      - name: Run debug-mode unit & mathematical proofs (integer overflow checks ON)
+        run: cargo test -p octomap-core --lib
+
+      - name: Run workspace unit & integration tests (release)
         run: cargo test --workspace --release
 
   golden-master-diff:
@@ -69,6 +72,9 @@ jobs:
 
       - name: Verify 100% byte-for-byte parity with C++ OctoMap 1.10
         run: cargo test --test golden_master --release -- --nocapture
+
+      - name: Run 1,000-episode live stateful C++ vs Rust differential fuzzer
+        run: cargo run --release --example diff_fuzz -- 1000
 
   python-and-cxx-asan:
     name: Python Bindings & C++17 ASan/UBSan Drop-In Compat

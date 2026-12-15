@@ -1,7 +1,6 @@
 //! 2D Projected Occupancy Grid (`OccupancyGrid2D`) directly compatible with ROS 2
 //! `nav_msgs/msg/OccupancyGrid` for Nav2, wheeled AMRs, and quadruped local/global costmaps.
 
-use alloc::vec;
 use alloc::vec::Vec;
 use glam::Vec3A;
 
@@ -203,7 +202,40 @@ impl OcTree {
 
         let width = (max_key.0[0] as usize) - (min_key.0[0] as usize) + 1;
         let height = (max_key.0[1] as usize) - (min_key.0[1] as usize) + 1;
-        let mut data = vec![GRID_UNKNOWN; width * height];
+        // OOM-DoS & overflow guard: cap 2D grid at 64M cells (64 MiB).
+        const MAX_GRID2D_CELLS: usize = 64_000_000;
+        let Some(total) = width.checked_mul(height) else {
+            return OccupancyGrid2D {
+                width: 0,
+                height: 0,
+                resolution: res,
+                origin_x: 0.0,
+                origin_y: 0.0,
+                data: Vec::new(),
+            };
+        };
+        if total > MAX_GRID2D_CELLS {
+            return OccupancyGrid2D {
+                width: 0,
+                height: 0,
+                resolution: res,
+                origin_x: 0.0,
+                origin_y: 0.0,
+                data: Vec::new(),
+            };
+        }
+        let mut data = Vec::new();
+        if data.try_reserve_exact(total).is_err() {
+            return OccupancyGrid2D {
+                width: 0,
+                height: 0,
+                resolution: res,
+                origin_x: 0.0,
+                origin_y: 0.0,
+                data: Vec::new(),
+            };
+        }
+        data.resize(total, GRID_UNKNOWN);
 
         for (mk, node) in self.iter_leaves_bbx_keys(min_key, max_key) {
             let occ = self.is_node_occupied(&node);

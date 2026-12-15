@@ -116,6 +116,15 @@ impl OcTree {
         }
     }
 
+    /// Checked constructor returning `None` if `resolution <= 0.0` or non-finite (never panics).
+    pub fn try_new(resolution: f64) -> Option<Self> {
+        if resolution > 0.0 && resolution.is_finite() {
+            Some(Self::new(resolution))
+        } else {
+            None
+        }
+    }
+
     /// Creates a new `OcTree` with preallocated voxel storage capacity.
     pub fn with_capacity(resolution: f64, capacity: usize) -> Self {
         let mut tree = Self::new(resolution);
@@ -133,7 +142,9 @@ impl OcTree {
     }
 
     pub fn set_resolution(&mut self, resolution: f64) {
-        self.grid = GridParams::new(resolution);
+        if resolution > 0.0 && resolution.is_finite() {
+            self.grid = GridParams::new(resolution);
+        }
     }
 
     #[inline(always)]
@@ -148,7 +159,9 @@ impl OcTree {
 
     #[inline]
     pub fn set_occupancy_thres(&mut self, prob: f64) {
-        self.occ_prob_thres_log = logodds(prob);
+        if prob > 0.0 && prob < 1.0 && prob.is_finite() {
+            self.occ_prob_thres_log = logodds(prob);
+        }
     }
 
     #[inline(always)]
@@ -163,7 +176,9 @@ impl OcTree {
 
     #[inline]
     pub fn set_prob_hit(&mut self, prob: f64) {
-        self.prob_hit_log = logodds(prob);
+        if prob > 0.0 && prob < 1.0 && prob.is_finite() {
+            self.prob_hit_log = logodds(prob);
+        }
     }
 
     #[inline(always)]
@@ -178,7 +193,9 @@ impl OcTree {
 
     #[inline]
     pub fn set_prob_miss(&mut self, prob: f64) {
-        self.prob_miss_log = logodds(prob);
+        if prob > 0.0 && prob < 1.0 && prob.is_finite() {
+            self.prob_miss_log = logodds(prob);
+        }
     }
 
     #[inline(always)]
@@ -193,7 +210,13 @@ impl OcTree {
 
     #[inline]
     pub fn set_clamping_thres_min(&mut self, prob: f64) {
-        self.clamping_thres_min = logodds(prob);
+        if prob > 0.0 && prob < 1.0 && prob.is_finite() {
+            let v = logodds(prob);
+            self.clamping_thres_min = v;
+            if self.clamping_thres_max < v {
+                self.clamping_thres_max = v;
+            }
+        }
     }
 
     #[inline(always)]
@@ -208,7 +231,13 @@ impl OcTree {
 
     #[inline]
     pub fn set_clamping_thres_max(&mut self, prob: f64) {
-        self.clamping_thres_max = logodds(prob);
+        if prob > 0.0 && prob < 1.0 && prob.is_finite() {
+            let v = logodds(prob);
+            self.clamping_thres_max = v;
+            if self.clamping_thres_min > v {
+                self.clamping_thres_min = v;
+            }
+        }
     }
 
     #[inline(always)]
@@ -536,9 +565,14 @@ impl OcTree {
         log_odds_update: f32,
         lazy_eval: bool,
     ) -> VoxelNode {
+        let delta = if log_odds_update.is_nan() {
+            0.0
+        } else {
+            log_odds_update
+        };
         let node = self.storage.update_node_delta(
             key,
-            log_odds_update,
+            delta,
             self.clamping_thres_min,
             self.clamping_thres_max,
             lazy_eval,
@@ -578,9 +612,14 @@ impl OcTree {
         log_odds_value: f32,
         lazy_eval: bool,
     ) -> VoxelNode {
+        let val = if log_odds_value.is_nan() {
+            0.0
+        } else {
+            log_odds_value
+        };
         let node = self.storage.set_node_value(
             key,
-            log_odds_value,
+            val,
             self.clamping_thres_min,
             self.clamping_thres_max,
             lazy_eval,
@@ -683,6 +722,18 @@ impl OcTree {
         let x1 = (max_k.0[0] as u32) & mask;
         let y1 = (max_k.0[1] as u32) & mask;
         let z1 = (max_k.0[2] as u32) & mask;
+
+        // OOM-DoS guard: cap query volume at 16M cells (~256 MiB max Vec<Vec3A>)
+        const MAX_UNKNOWN_CELLS: usize = 16_000_000;
+        let nx = ((x1 - x0) / step) as usize + 1;
+        let ny = ((y1 - y0) / step) as usize + 1;
+        let nz = ((z1 - z0) / step) as usize + 1;
+        let Some(total) = nx.checked_mul(ny).and_then(|v| v.checked_mul(nz)) else {
+            return out;
+        };
+        if total > MAX_UNKNOWN_CELLS {
+            return out;
+        }
 
         let mut x = x0;
         while x <= x1 {

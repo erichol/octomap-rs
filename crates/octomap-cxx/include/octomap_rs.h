@@ -1159,7 +1159,8 @@ bool set_num_threads(::std::size_t num_threads) noexcept;
 ::std::size_t current_num_threads() noexcept;
 
 // Creates a new empty `OcTreeRs` with the specified voxel `resolution` (meters).
-::rust::Box<::octomap_rs::OcTreeRs> new_octree(double resolution) noexcept;
+// Returns an error (C++ exception) if `resolution <= 0` or non-finite.
+::rust::Box<::octomap_rs::OcTreeRs> new_octree(double resolution);
 
 // Loads an `OcTreeRs` from an upstream-compatible `.bt` binary file.
 ::rust::Box<::octomap_rs::OcTreeRs> read_bt_file(::rust::Str path);
@@ -1168,13 +1169,13 @@ bool set_num_threads(::std::size_t num_threads) noexcept;
 ::rust::Box<::octomap_rs::OcTreeRs> read_ot_file(::rust::Str path);
 
 // Creates a new empty `OcTreeStampedRs` with temporal decay support.
-::rust::Box<::octomap_rs::OcTreeStampedRs> new_stamped_octree(double resolution) noexcept;
+::rust::Box<::octomap_rs::OcTreeStampedRs> new_stamped_octree(double resolution);
 
 // Loads an `OcTreeStampedRs` from an `.ot` file (`id OcTreeStamped`).
 ::rust::Box<::octomap_rs::OcTreeStampedRs> read_stamped_ot_file(::rust::Str path);
 
 // Creates a new empty RGB `ColorOcTreeRs` with the specified `resolution` (meters).
-::rust::Box<::octomap_rs::ColorOcTreeRs> new_color_octree(double resolution) noexcept;
+::rust::Box<::octomap_rs::ColorOcTreeRs> new_color_octree(double resolution);
 
 // Loads a `ColorOcTreeRs` from an upstream-compatible `.ot` file (`id ColorOcTree`).
 ::rust::Box<::octomap_rs::ColorOcTreeRs> read_color_ot_file(::rust::Str path);

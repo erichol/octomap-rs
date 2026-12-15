@@ -668,7 +668,10 @@ impl Shard {
                         continue;
                     }
                     self.expand_shard_pruned_to_d15(anc_mk, anc_val, p15);
-                    let blk = self.blocks.get_mut(&p15).expect("expanded p15 exists");
+                    let blk = self
+                        .blocks
+                        .entry(p15)
+                        .or_insert_with(|| OctetBlock::filled_leaves(anc_val));
                     let mut m = group_mask;
                     while m != 0 {
                         let i = m.trailing_zeros() as usize;
@@ -1890,8 +1893,8 @@ impl MortonStorage {
                 self.expand_pruned_path_to_d15(anc_mk, anc_node.log_odds, p15);
                 let blk = self.shards[sid]
                     .blocks
-                    .get_mut(&p15)
-                    .expect("expanded p15 exists");
+                    .entry(p15)
+                    .or_insert_with(|| OctetBlock::filled_leaves(anc_node.log_odds));
                 let nv = (blk.log_odds[idx as usize] + log_odds_update).clamp(clamp_min, clamp_max);
                 blk.log_odds[idx as usize] = nv;
                 if !lazy_eval {
@@ -1949,8 +1952,8 @@ impl MortonStorage {
                 self.expand_pruned_path_to_d15(anc_mk, anc_node.log_odds, p15);
                 let blk = self.shards[sid]
                     .blocks
-                    .get_mut(&p15)
-                    .expect("expanded p15 exists");
+                    .entry(p15)
+                    .or_insert_with(|| OctetBlock::filled_leaves(anc_node.log_odds));
                 blk.log_odds[idx as usize] = clamped;
                 if !lazy_eval {
                     self.propagate_single_from_p15(p15);

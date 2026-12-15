@@ -239,6 +239,24 @@ int main() {
         full.useBBXLimit(false);
         full.insertPointCloudRays(ray_cloud, point3d(0.15f, 0.15f, 0.15f), -1.0);
         assert(full.search(0.95f, 0.15f, 0.15f).has_value());
+
+        // 8. Invalid resolution throws a clean C++ exception instead of aborting across FFI
+        bool caught = false;
+        try {
+            OcTree bad(0.0);
+            (void)bad;
+        } catch (const std::exception&) {
+            caught = true;
+        }
+        assert(caught);
+        caught = false;
+        try {
+            OcTree bad_nan(std::numeric_limits<double>::quiet_NaN());
+            (void)bad_nan;
+        } catch (const std::exception&) {
+            caught = true;
+        }
+        assert(caught);
     }
 
     std::cout << "CPP_CXX_ASAN_TEST_OK nodes=" << tree->size()

@@ -518,10 +518,44 @@ fn test_esdf_grid2d_change_detection_and_stamped_hardening() {
     assert!(signed.raw_distances().iter().any(|&v| v < 0.0));
     assert!(signed.raw_distances().iter().any(|&v| v > 0.0));
 
-    // Empty / NaN ESDF bounds return empty grid cleanly
+    // Empty / NaN / hostile huge OOM-DoS ESDF bounds return empty grid cleanly
     assert!(tree
         .compute_esdf_bbx(Vec3A::NAN, Vec3A::ONE, 2.0, false)
         .is_empty());
+    assert!(tree
+        .compute_esdf_bbx(Vec3A::splat(-1000.0), Vec3A::splat(1000.0), 2.0, false)
+        .is_empty());
+
+    // Hostile huge 2D grid & unknown-leaf OOM-DoS queries return empty cleanly
+    assert_eq!(
+        tree.to_occupancy_grid_2d(0.0, 1.0, [-1e6, -1e6], [1e6, 1e6])
+            .data
+            .len(),
+        0
+    );
+    assert!(tree
+        .get_unknown_leaf_centers(Vec3A::splat(-500.0), Vec3A::splat(500.0), 16)
+        .is_empty());
+
+    // Invalid resolution & NaN/0/1 sensor probability guards never panic or poison log-odds
+    assert!(OcTree::try_new(0.0).is_none());
+    assert!(OcTree::try_new(-0.05).is_none());
+    assert!(OcTree::try_new(f64::NAN).is_none());
+    let mut safe_t = OcTree::try_new(0.1).unwrap();
+    let orig_hit = safe_t.prob_hit_log();
+    safe_t.set_prob_hit(0.0);
+    safe_t.set_prob_hit(1.0);
+    safe_t.set_prob_hit(f64::NAN);
+    assert_eq!(safe_t.prob_hit_log(), orig_hit);
+    safe_t.set_resolution(0.0);
+    safe_t.set_resolution(f64::NAN);
+    assert_eq!(safe_t.resolution(), 0.1);
+    safe_t.update_node_log_odds_coord(Vec3A::splat(0.05), f32::NAN, false);
+    assert!(safe_t
+        .search(Vec3A::splat(0.05))
+        .unwrap()
+        .log_odds
+        .is_finite());
 
     // 2. 2D OccupancyGrid projection on real Freiburg geb079.bt
     let g2d = tree.to_occupancy_grid_2d_auto(0.1, 1.8);

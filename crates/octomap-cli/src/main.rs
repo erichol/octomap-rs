@@ -1,7 +1,9 @@
 //! `octomap-rs` CLI — Drop-in utility mirroring OctoMap's `graph2tree`, plus `.bt` inspection
 //! and multi-core benchmarking.
 
-use std::fs::File;
+#![forbid(unsafe_code)]
+
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -9,7 +11,6 @@ use std::time::Instant;
 use byteorder::{ByteOrder, LittleEndian};
 use clap::{Parser, Subcommand};
 use glam::{Mat4, Quat, Vec3, Vec3A};
-use memmap2::Mmap;
 use octomap_core::{parse_ot_header, ColorOcTree, OcTree};
 
 #[derive(Parser, Debug)]
@@ -104,7 +105,7 @@ struct ScanNode {
     points: Vec<Vec3A>,
 }
 
-/// Reads an upstream OctoMap binary `.graph` file via memory-mapped I/O.
+/// Reads an upstream OctoMap binary `.graph` file cleanly into memory (zero `unsafe`).
 ///
 /// Exact binary layout verified against `ScanGraph.cpp` & `Pointcloud.cpp`:
 /// - `u32 num_nodes`
@@ -113,10 +114,8 @@ struct ScanNode {
 ///   - `Pose6D`: `Vector3` (`i32(3)`, `f64 tx, ty, tz`) + `Quaternion` (`i32(4)`, `f64 u/w, x, y, z`)
 ///   - `u32 id`
 fn read_binary_graph(path: &Path) -> io::Result<Vec<ScanNode>> {
-    let file = File::open(path)?;
-    // SAFETY: Read-only mapping of a local input file for the duration of parsing.
-    let mmap = unsafe { Mmap::map(&file)? };
-    let data: &[u8] = &mmap;
+    let owned = fs::read(path)?;
+    let data: &[u8] = &owned;
 
     let mut pos = 0usize;
     let read_u32 = |pos: &mut usize| -> io::Result<u32> {

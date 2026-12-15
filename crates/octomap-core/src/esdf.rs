@@ -577,12 +577,25 @@ impl OcTree {
         let nx = (max_key.0[0] as usize) - (min_key.0[0] as usize) + 1;
         let ny = (max_key.0[1] as usize) - (min_key.0[1] as usize) + 1;
         let nz = (max_key.0[2] as usize) - (min_key.0[2] as usize) + 1;
-        let total = nx * ny * nz;
-        let stride_z = nx * ny;
+        // OOM-DoS & overflow guard: cap ESDF volume at 64M voxels (256 MiB f32 grid).
+        const MAX_ESDF_CELLS: usize = 64_000_000;
+        let Some(stride_z) = nx.checked_mul(ny) else {
+            return empty;
+        };
+        let Some(total) = stride_z.checked_mul(nz) else {
+            return empty;
+        };
+        if total > MAX_ESDF_CELLS {
+            return empty;
+        }
 
         // Rasterize octree leaves overlapping [min_key, max_key] into flat grid.
         let init_val = if unknown_as_occupied { 0.0f32 } else { EDT_INF };
-        let mut dist_sq = vec![init_val; total];
+        let mut dist_sq = Vec::new();
+        if dist_sq.try_reserve_exact(total).is_err() {
+            return empty;
+        }
+        dist_sq.resize(total, init_val);
 
         for (mk, node) in self.iter_leaves_bbx_keys(min_key, max_key) {
             let val = if self.is_node_occupied(&node) {

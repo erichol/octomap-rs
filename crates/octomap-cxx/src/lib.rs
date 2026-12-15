@@ -52,7 +52,8 @@ mod ffi {
         // ---- OcTreeRs ----
 
         /// Creates a new empty `OcTreeRs` with the specified voxel `resolution` (meters).
-        fn new_octree(resolution: f64) -> Box<OcTreeRs>;
+        /// Returns an error (C++ exception) if `resolution <= 0` or non-finite.
+        fn new_octree(resolution: f64) -> Result<Box<OcTreeRs>>;
 
         /// Loads an `OcTreeRs` from an upstream-compatible `.bt` binary file.
         fn read_bt_file(path: &str) -> Result<Box<OcTreeRs>>;
@@ -301,7 +302,7 @@ mod ffi {
         // ---- OcTreeStampedRs ----
 
         /// Creates a new empty `OcTreeStampedRs` with temporal decay support.
-        fn new_stamped_octree(resolution: f64) -> Box<OcTreeStampedRs>;
+        fn new_stamped_octree(resolution: f64) -> Result<Box<OcTreeStampedRs>>;
 
         /// Loads an `OcTreeStampedRs` from an `.ot` file (`id OcTreeStamped`).
         fn read_stamped_ot_file(path: &str) -> Result<Box<OcTreeStampedRs>>;
@@ -351,7 +352,7 @@ mod ffi {
         // ---- ColorOcTreeRs ----
 
         /// Creates a new empty RGB `ColorOcTreeRs` with the specified `resolution` (meters).
-        fn new_color_octree(resolution: f64) -> Box<ColorOcTreeRs>;
+        fn new_color_octree(resolution: f64) -> Result<Box<ColorOcTreeRs>>;
 
         /// Loads a `ColorOcTreeRs` from an upstream-compatible `.ot` file (`id ColorOcTree`).
         fn read_color_ot_file(path: &str) -> Result<Box<ColorOcTreeRs>>;
@@ -456,10 +457,21 @@ fn current_num_threads() -> usize {
     rayon::current_num_threads()
 }
 
-fn new_octree(resolution: f64) -> Box<OcTreeRs> {
-    Box::new(OcTreeRs {
+fn validate_resolution(resolution: f64) -> Result<(), String> {
+    if resolution > 0.0 && resolution.is_finite() {
+        Ok(())
+    } else {
+        Err(format!(
+            "resolution must be finite and strictly positive, got {resolution}"
+        ))
+    }
+}
+
+fn new_octree(resolution: f64) -> Result<Box<OcTreeRs>, String> {
+    validate_resolution(resolution)?;
+    Ok(Box::new(OcTreeRs {
         inner: OcTree::new(resolution),
-    })
+    }))
 }
 
 fn read_bt_file(path: &str) -> Result<Box<OcTreeRs>, String> {
@@ -472,10 +484,11 @@ fn read_ot_file(path: &str) -> Result<Box<OcTreeRs>, String> {
     Ok(Box::new(OcTreeRs { inner }))
 }
 
-fn new_color_octree(resolution: f64) -> Box<ColorOcTreeRs> {
-    Box::new(ColorOcTreeRs {
+fn new_color_octree(resolution: f64) -> Result<Box<ColorOcTreeRs>, String> {
+    validate_resolution(resolution)?;
+    Ok(Box::new(ColorOcTreeRs {
         inner: ColorOcTree::new(resolution),
-    })
+    }))
 }
 
 fn read_color_ot_file(path: &str) -> Result<Box<ColorOcTreeRs>, String> {
@@ -483,10 +496,11 @@ fn read_color_ot_file(path: &str) -> Result<Box<ColorOcTreeRs>, String> {
     Ok(Box::new(ColorOcTreeRs { inner }))
 }
 
-fn new_stamped_octree(resolution: f64) -> Box<OcTreeStampedRs> {
-    Box::new(OcTreeStampedRs {
+fn new_stamped_octree(resolution: f64) -> Result<Box<OcTreeStampedRs>, String> {
+    validate_resolution(resolution)?;
+    Ok(Box::new(OcTreeStampedRs {
         inner: OcTreeStamped::new(resolution),
-    })
+    }))
 }
 
 fn read_stamped_ot_file(path: &str) -> Result<Box<OcTreeStampedRs>, String> {
@@ -1142,7 +1156,13 @@ mod tests {
 
     #[test]
     fn test_cxx_bridge_api() {
-        let mut tree = new_octree(0.1);
+        assert!(new_octree(0.0).is_err());
+        assert!(new_octree(-0.1).is_err());
+        assert!(new_octree(f64::NAN).is_err());
+        assert!(new_color_octree(0.0).is_err());
+        assert!(new_stamped_octree(f64::INFINITY).is_err());
+
+        let mut tree = new_octree(0.1).unwrap();
         let pts = [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
         tree.insert_point_cloud(&pts, 0.0, 0.0, 0.0, -1.0, false, false);
         assert!(tree.size() > 0);
@@ -1155,7 +1175,7 @@ mod tests {
 
     #[test]
     fn test_cxx_color_octree_api() {
-        let mut ctree = new_color_octree(0.1);
+        let mut ctree = new_color_octree(0.1).unwrap();
         let pts = [0.55f32, 0.25, 0.15, 0.65, 0.25, 0.15];
         let rgb = [255u8, 0, 128, 0, 200, 50];
         ctree.insert_colored_point_cloud(&pts, &rgb, 0.0, 0.0, 0.0, -1.0, false, false);
