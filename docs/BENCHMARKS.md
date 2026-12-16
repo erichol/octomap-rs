@@ -147,6 +147,11 @@ python3 benchmarks/python/replay_sensor_rate.py --geb079 --frames 50 --rays 3276
 python3 benchmarks/python/replay_sensor_rate.py --graph path/to/scans.graph --res 0.05 --hz 10 20
 python3 benchmarks/python/replay_sensor_rate.py --kitti path/to/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
 
+# Public ETH ASL / RSL / Newer College / ROS 2 .mcap & .pcd benchmark (isolated latency + Peak OS RSS)
+bash benchmarks/scripts/setup_mcap_bench.sh
+python3 benchmarks/python/bench_mcap.py --mcap /path/to/sequence.mcap --res 0.05 --max-range 30.0 --frames 200
+python3 benchmarks/python/bench_mcap.py --pcd-dir /path/to/scans --poses /path/to/gt_poses.csv --res 0.05 --frames 200
+
 # Interactive 3D side-by-side Rerun.io demo
 python3 benchmarks/python/rerun_side_by_side_demo.py --frames 45 --points 20000 --res 0.08 --save demo_side_by_side.rrd
 rerun demo_side_by_side.rrd
