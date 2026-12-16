@@ -4,6 +4,23 @@ All benchmarks ran strictly sequentially on Apple Silicon (`arm64`), comparing u
 
 ![octomap-rs vs C++ OctoMap 1.10 + dynamicEDT3D speedup overview](assets/benchmarks_overview.png)
 
+![Peak Memory vs C++ OctoMap 1.10](assets/ram_overview.png)
+
+---
+
+## 0. Public ETH Zurich RSL GrandTour Dataset (ANYmal D Quadruped, Real 10 Hz Livox Mid-360)
+
+Strictly sequential, isolated native processes (`bench_mcap_cpp` `-O3` vs `bench_mcap_rs` `--release`, [bench_mcap.py](../benchmarks/python/bench_mcap.py)) on public **ETH RSL GrandTour** mission `2024-10-01-11-29-55` (frames `1000..1200`: `200` scans × avg `10,321` undistorted 3D LiDAR points over an `18.7 m` walk, `max_range = 25 m`, native `10.0 Hz`, OS Peak RSS measured via `/usr/bin/time -l`):
+
+| Resolution & Engine | Mean / p95 Latency | Speedup | Sustained Rate | Dropped @ 10 Hz | Peak OS RAM | Final Nodes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`5 cm`** — C++ OctoMap 1.10 (`-O3`, 1c) | `289.2` / `447.9 ms` | `1.0×` | `3.5 Hz` | `133/200` (**66.5%**) | `1,852.7 MiB` | `32,875,853` |
+| **`5 cm`** — **`octomap-rs` (1-core fair)** | **`52.1` / `67.7 ms`** | **5.5×** | **`19.2 Hz`** | **`0/200` (0.0%)** | **`713.1 MiB`** (**−62%**) | `32,875,848` |
+| **`5 cm`** — **`octomap-rs` (8-core)** | **`10.4` / `14.1 ms`** | **27.8×** | **`96.1 Hz`** | **`0/200` (0.0%)** | **`667.4 MiB`** (**−64%**) | `32,875,848` |
+| **`10 cm`** — C++ OctoMap 1.10 (`-O3`, 1c) | `68.5` / `105.1 ms` | `1.0×` | `14.6 Hz` | `15/200` (**7.5%**) | `212.9 MiB` | `6,151,329` |
+| **`10 cm`** — **`octomap-rs` (1-core fair)** | **`18.3` / `24.6 ms`** | **3.7×** | **`54.6 Hz`** | **`0/200` (0.0%)** | **`159.2 MiB`** (**−25%**) | `6,151,328` |
+| **`10 cm`** — **`octomap-rs` (8-core)** | **`3.9` / `5.4 ms`** | **17.5×** | **`255.6 Hz`** | **`0/200` (0.0%)** | **`145.7 MiB`** (**−32%**) | `6,151,328` |
+
 ---
 
 ## 1. Real Freiburg Laser Data (`scan.dat`) & SOTA Comparison: OctoMap 1.10 vs Bonxai (2023) vs `octomap-rs`

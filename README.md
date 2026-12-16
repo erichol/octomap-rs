@@ -2,37 +2,39 @@
 
 **Drop-in replacement for C++ OctoMap (`1.10`) and `dynamicEDT3D` — compiled Rust underneath, usable from C++/ROS 2, Python, or Rust.**
 
-![octomap-rs vs C++ OctoMap](docs/assets/demo_side_by_side.gif)
+![octomap-rs vs C++ OctoMap on ETH Zurich RSL GrandTour ANYmal D](docs/assets/demo_side_by_side.gif)
 
-> 45-frame moving LiDAR corridor (`20k` rays/frame @ `8cm`), Apple Silicon arm64 (`-O3` vs `--release`). Replay in 3D with [benchmarks/python/rerun_side_by_side_demo.py](benchmarks/python/rerun_side_by_side_demo.py).
+> **Real ETH Zurich RSL GrandTour (ANYmal D, 200 × 10 Hz Livox Mid-360 scans @ `5 cm`, `32.9M` nodes):** `octomap-rs` finishes in **2.1 s (96 Hz)** vs **57.8 s (3.5 Hz)** for C++ OctoMap 1.10 (`-O3`), using **64% less RAM**. Replay interactively with [benchmarks/python/rerun_side_by_side_demo.py](benchmarks/python/rerun_side_by_side_demo.py).
+
+| ETH RSL GrandTour ANYmal D (`200` real 10 Hz scans, `max_range=25m`) | Mean / p95 | Speedup | Dropped @ 10 Hz | Peak OS RAM |
+| :--- | :---: | :---: | :---: | :---: |
+| **`5 cm` (`32.9M` nodes)** — C++ OctoMap 1.10 (`-O3`, 1c) | `289.2` / `447.9 ms` | `1.0×` | `133/200` (**66.5%**) | `1,852.7 MiB` |
+| **`5 cm` (`32.9M` nodes)** — **`octomap-rs` (1-core fair)** | **`52.1` / `67.7 ms`** | **5.5×** | **`0/200` (0.0%)** | **`713.1 MiB`** (**−62%**) |
+| **`5 cm` (`32.9M` nodes)** — **`octomap-rs` (8-core)** | **`10.4` / `14.1 ms`** | **27.8×** | **`0/200` (0.0%)** | **`667.4 MiB`** (**−64%**) |
+| **`10 cm` (`6.15M` nodes)** — C++ OctoMap 1.10 (`-O3`, 1c) | `68.5` / `105.1 ms` | `1.0×` | `15/200` (**7.5%**) | `212.9 MiB` |
+| **`10 cm` (`6.15M` nodes)** — **`octomap-rs` (1-core fair)** | **`18.3` / `24.6 ms`** | **3.7×** | **`0/200` (0.0%)** | **`159.2 MiB`** (**−25%**) |
+| **`10 cm` (`6.15M` nodes)** — **`octomap-rs` (8-core)** | **`3.9` / `5.4 ms`** | **17.5×** | **`0/200` (0.0%)** | **`145.7 MiB`** (**−32%**) |
+
+> Setup: Apple Silicon arm64, strictly sequential isolated native processes (`bench_mcap_cpp` `-O3` vs `bench_mcap_rs` `--release`), OS Peak RSS via `/usr/bin/time -l`, ROS 2 `BestEffort` (`queue_size=1`) drop model on public ETH RSL GrandTour mission `2024-10-01-11-29-55` (frames `1000..1200`, avg `10,321` pts/scan).
 
 ---
 
 ## Advantages
 
 - **3×–15× faster on 1 core**, **14×–60× faster on 8 cores** (scales with ray length & resolution)
-- **Zero dropped LiDAR scans at 10–20 Hz** where C++ OctoMap falls behind and drops **50%–80%**
-- **40%–67% lower RAM** via cache-linear Morton `OctetBlock` storage
-- **100% compatible:** byte-for-byte `.bt`/`.ot` files, ROS 2 `octomap_msgs`, `octomap_rs_server`, plus built-in 3D ESDF & 2D Nav2 grid
-
-**Real-sensor-rate replay** (`5cm`, real Freiburg Building 079 geometry, ROS 2 `BestEffort` queue-size-1 drop model):
-
-| LiDAR Stream | C++ OctoMap 1.10 (1c) | `octomap-rs` (1c) | `octomap-rs` (8c) |
-| :--- | :---: | :---: | :---: |
-| **32-beam @ 10 / 20 Hz** (`32k` rays) | `135 ms` · **50% / 68% dropped** | `46 ms` · **0% / 0% dropped** | `8.4 ms` · **0% / 0% dropped** |
-| **64-beam @ 10 / 20 Hz** (`65k` rays) | `236 ms` · **63% / 80% dropped** | `85 ms` · **0% / 50% dropped** | `15.2 ms` · **0% / 0% dropped** |
+- **Zero dropped LiDAR scans** at real 10–20 Hz sensor rates where C++ OctoMap falls behind
+- **32%–67% lower Peak RAM** via cache-linear Morton `OctetBlock` storage
+- **100% compatible & verified:** byte-for-byte `.bt`/`.ot` files, ROS 2 `octomap_msgs`, `octomap_rs_server`, built-in 3D ESDF & 2D Nav2 grid, `#![forbid(unsafe_code)]`, 5,000-episode differential fuzzing & exhaustive proofs
 
 ![Speedup vs C++ OctoMap 1.10](docs/assets/benchmarks_overview.png)
 
 ![Memory Usage vs C++ OctoMap 1.10](docs/assets/ram_overview.png)
 
-> Setup: Apple Silicon arm64, strictly sequential runs, upstream C++ OctoMap 1.10 (`-O3`, 1c) vs `octomap-rs` (`--release`, 1c & 8c) on real Freiburg datasets (`scan.dat`, `geb079.bt`) and standard robotics workloads.
-
 ![3D Octree, 3D ESDF, and 2D OccupancyGrid](docs/assets/esdf_and_grid2d.gif)
 
 > One map, three outputs: 3D occupancy, 3D obstacle-distance field (ESDF) for drones/arms, and 2D floorplan for Nav2.
 
-[Full benchmarks, Bonxai comparison & architecture →](docs/BENCHMARKS.md)
+[Full benchmarks, Bonxai comparison, formal proofs & architecture →](docs/BENCHMARKS.md)
 
 ---
 

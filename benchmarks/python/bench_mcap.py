@@ -459,6 +459,76 @@ def extract_from_pcd_dir(
     return f"PCD sequence ({pcd_dir.name})", frames
 
 
+def extract_from_grandtour(
+    gt_dir: Path,
+    lidar_name: str,
+    odom_name: str,
+    start_frame: int,
+    max_frames: int,
+    stride: int,
+) -> Tuple[str, List[Tuple[float, Tuple[float, float, float], np.ndarray]]]:
+    """Loads ETH Zurich RSL GrandTour (ANYmal D) Zarr LiDAR + DLIO Odometry sequence."""
+    try:
+        import zarr
+    except ImportError as exc:
+        raise RuntimeError("Missing `zarr` package. Install via: pip install zarr") from exc
+
+    lp = zarr.open(str(gt_dir / lidar_name), mode="r")
+    od = zarr.open(str(gt_dir / odom_name), mode="r")
+
+    pos_arr = np.asarray(od["pose_pos"], dtype=np.float64)
+    ori_arr = np.asarray(od["pose_orien"], dtype=np.float64)  # [qx, qy, qz, qw]
+    ts_arr = np.asarray(od["timestamp"], dtype=np.float64)
+    valid_arr = np.asarray(lp["valid"]).reshape(-1)
+    pts_zarr = lp["points"]
+
+    # Optional static extrinsic transform from lidar -> box_base in zarr attrs
+    tr = lp.attrs.get("transform", {})
+    if "rotation" in tr and "translation" in tr:
+        rq = tr["rotation"]
+        tt = tr["translation"]
+        r_ext = quat_to_rot(float(rq["x"]), float(rq["y"]), float(rq["z"]), float(rq["w"]))
+        t_ext = np.array([float(tt["x"]), float(tt["y"]), float(tt["z"])], dtype=np.float64)
+    else:
+        r_ext = np.eye(3, dtype=np.float64)
+        t_ext = np.zeros(3, dtype=np.float64)
+
+    n_avail = min(len(ts_arr), len(valid_arr))
+    end_idx = n_avail if max_frames <= 0 else min(n_avail, start_frame + max_frames * stride)
+
+    # Shift origin relative to first pose so coordinates are centered cleanly near (0, 0, 0)
+    origin_offset = pos_arr[start_frame].copy()
+
+    frames: List[Tuple[float, Tuple[float, float, float], np.ndarray]] = []
+    for idx in range(start_frame, end_idx, stride):
+        nv = int(valid_arr[idx])
+        if nv <= 0:
+            continue
+        raw = np.asarray(pts_zarr[idx][:nv], dtype=np.float64)
+        finite = np.all(np.isfinite(raw), axis=1)
+        raw = raw[finite]
+        if raw.shape[0] == 0:
+            continue
+
+        # lidar -> box_base -> world (dlio_map)
+        pts_base = raw @ r_ext.T + t_ext
+        qx, qy, qz, qw = ori_arr[idx]
+        r_wb = quat_to_rot(float(qx), float(qy), float(qz), float(qw))
+        t_wb = pos_arr[idx] - origin_offset
+        pts_world = (pts_base @ r_wb.T + t_wb).astype(np.float32)
+        sensor_origin = t_wb + (r_wb @ t_ext)
+        frames.append(
+            (
+                float(ts_arr[idx]),
+                (float(sensor_origin[0]), float(sensor_origin[1]), float(sensor_origin[2])),
+                np.ascontiguousarray(pts_world, dtype=np.float32),
+            )
+        )
+    if not frames:
+        raise RuntimeError(f"Extracted 0 frames from GrandTour dir {gt_dir}")
+    return f"ETH RSL GrandTour ANYmal D ({lidar_name})", frames
+
+
 # ---------------------------------------------------------------------------
 # Isolated Runner with OS Peak RSS (`/usr/bin/time -l` on macOS, `-v` on Linux)
 # ---------------------------------------------------------------------------
@@ -535,6 +605,10 @@ def main() -> None:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--mcap", type=Path, help="ROS 2 .mcap recording path")
     src.add_argument("--pcd-dir", type=Path, help="Directory of .pcd scans (e.g. ETH Newer College)")
+    src.add_argument("--grandtour-dir", type=Path, help="Extracted ETH RSL GrandTour Zarr directory")
+    ap.add_argument("--gt-lidar", type=str, default="livox_points_undistorted_filtered", help="GrandTour LiDAR group")
+    ap.add_argument("--gt-odom", type=str, default="dlio_map_odometry", help="GrandTour odometry group")
+    ap.add_argument("--start-frame", type=int, default=0, help="Starting frame index (default: 0)")
     ap.add_argument("--topic", type=str, default=None, help="PointCloud2 topic (auto-detected if omitted)")
     ap.add_argument("--odom-topic", type=str, default=None, help="Odometry/PoseStamped topic (auto-detected)")
     ap.add_argument("--poses", type=Path, default=None, help="External pose CSV/TXT (Newer College / TUM)")
@@ -560,6 +634,10 @@ def main() -> None:
     if args.mcap:
         ds_label, frames = extract_from_mcap(
             args.mcap, args.topic, args.odom_topic, args.poses, args.frames, args.stride
+        )
+    elif args.grandtour_dir:
+        ds_label, frames = extract_from_grandtour(
+            args.grandtour_dir, args.gt_lidar, args.gt_odom, args.start_frame, args.frames, args.stride
         )
     else:
         ds_label, frames = extract_from_pcd_dir(
