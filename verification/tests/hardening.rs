@@ -254,7 +254,7 @@ fn test_codec_truncation_bitflip_and_random_fuzz_no_panics() {
 
 #[test]
 fn test_cast_ray_matches_naive_oracle_and_handles_adversarial_inputs() {
-    let tree = OcTree::read_bt_file("golden-master/fixtures/geb079.bt").unwrap();
+    let tree = OcTree::read_bt_file("verification/golden-master/fixtures/geb079.bt").unwrap();
     let mut rng = XorShift64::new(0xDEAD_BEEF_9988_7766);
 
     // 2,000 randomized rays across interior, exterior, short/long/unlimited ranges, ignore_unknown T/F
@@ -322,7 +322,7 @@ fn test_cast_ray_matches_naive_oracle_and_handles_adversarial_inputs() {
 
 #[test]
 fn test_iter_leaves_bbx_exact_oracle_across_500_windows_and_edge_cases() {
-    let pruned = OcTree::read_bt_file("golden-master/fixtures/geb079.bt").unwrap();
+    let pruned = OcTree::read_bt_file("verification/golden-master/fixtures/geb079.bt").unwrap();
     let mut expanded = pruned.clone();
     expanded.expand();
 
@@ -485,7 +485,7 @@ fn test_adversarial_point_clouds_1t_vs_8t_determinism_and_ros_roundtrip() {
 
 #[test]
 fn test_esdf_grid2d_change_detection_and_stamped_hardening() {
-    let mut tree = OcTree::read_bt_file("golden-master/fixtures/geb079.bt").unwrap();
+    let mut tree = OcTree::read_bt_file("verification/golden-master/fixtures/geb079.bt").unwrap();
 
     // 1. ESDF on real Freiburg geb079.bt (unsigned + signed + edge cases)
     let esdf = tree.compute_esdf_bbx(

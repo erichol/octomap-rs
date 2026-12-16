@@ -135,7 +135,7 @@ int main() {
     std::cout << "=== C++ OctoMap 1.10 + dynamicEDT3D Full-Stack Benchmarks (-O3) ===\n";
 
     octomap::OcTree geb(0.08);
-    geb.readBinary("golden-master/fixtures/geb079.bt");
+    geb.readBinary("verification/golden-master/fixtures/geb079.bt");
 
     auto office_pc = gen_office(60000);
     octomap::OcTree office(0.05);

@@ -59,15 +59,15 @@ jobs:
 
       - name: Build & run C++ Golden Master harness
         run: |
-          cmake -S golden-master -B golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp -DCMAKE_CXX_FLAGS="-O3 -ffp-contract=off"
-          cmake --build golden-master/build -j
-          ./golden-master/build/dump_golden --dump golden-master/build golden-master/fixtures
+          cmake -S verification/golden-master -B verification/golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp -DCMAKE_CXX_FLAGS="-O3 -ffp-contract=off"
+          cmake --build verification/golden-master/build -j
+          ./verification/golden-master/build/dump_golden --dump verification/golden-master/build verification/golden-master/fixtures
 
       - name: Run Rust CLI graph2tree on spherical_scan.graph
         run: |
           cargo run --release -p octomap-cli -- graph2tree \
-            -i golden-master/fixtures/spherical_scan.graph \
-            -o golden-master/build/rust_spherical.bt \
+            -i verification/golden-master/fixtures/spherical_scan.graph \
+            -o verification/golden-master/build/rust_spherical.bt \
             -r 0.05
 
       - name: Verify 100% byte-for-byte parity with C++ OctoMap 1.10

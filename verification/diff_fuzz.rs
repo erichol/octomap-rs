@@ -261,7 +261,7 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0xDEADBEEF_CAFEBABE);
 
-    let cpp_bin = PathBuf::from("golden-master/build/diff_fuzz_cpp");
+    let cpp_bin = PathBuf::from("verification/golden-master/build/diff_fuzz_cpp");
     assert!(
         cpp_bin.exists(),
         "C++ differential oracle not found at {}. Build it first.",

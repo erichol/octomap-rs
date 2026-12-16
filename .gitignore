@@ -1,7 +1,7 @@
 /target/
 /crates/octomap-py/target/
-/fuzz/target/
-/golden-master/build/
+/verification/fuzz/target/
+/verification/golden-master/build/
 /.venv/
 **/__pycache__/
 *.pyc

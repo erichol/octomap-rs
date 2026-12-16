@@ -20,6 +20,6 @@ All notable changes to `octomap-rs` are documented in this file.
 - **Python + Zero-Copy NumPy Bindings (`octomap-py`):**
   - GIL-released PyO3 bindings (`OcTree`, `ColorOcTree`, `OcTreeStamped`, `EsdfGrid`) with zero-copy contiguous NumPy array support, zero-allocation `search_batch_into`, parallel multi-window BBX APIs, and `.pyi` type stubs.
 - **CLI & Visualization:**
-  - `octomap-cli` (`graph2tree`, `inspect`, `convert`, `benchmark`) and `examples/rerun_side_by_side_demo.py`.
+  - `octomap-cli` (`graph2tree`, `inspect`, `convert`, `benchmark`) and `benchmarks/python/rerun_side_by_side_demo.py`.
 - **Hardening & Verification:**
   - Untrusted-header OOM-DoS guards on all `.bt` and `.ot` decoders, NaN/Inf/OOB resilience, 250k+ iteration randomized soak fuzzer, and 7 Golden Master differential tests against C++ OctoMap 1.10.

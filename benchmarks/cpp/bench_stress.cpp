@@ -334,7 +334,7 @@ int main() {
     // S7, S8, S9 on real Freiburg geb079.bt
     {
         octomap::OcTree tree(0.08);
-        tree.readBinary("golden-master/fixtures/geb079.bt");
+        tree.readBinary("verification/golden-master/fixtures/geb079.bt");
 
         // S7: 100,000 castRay (RL / simulation workload)
         std::vector<octomap::point3d> dirs;

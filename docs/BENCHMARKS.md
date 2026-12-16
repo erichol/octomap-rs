@@ -8,7 +8,7 @@ All benchmarks ran strictly sequentially on Apple Silicon (`arm64`), comparing u
 
 ## 1. Real Freiburg Laser Data (`scan.dat`) & SOTA Comparison: OctoMap 1.10 vs Bonxai (2023) vs `octomap-rs`
 
-Head-to-head on the official **real Freiburg `scan.dat` (`88,206` 3D laser points)** and stress scenes ([bench_vs_bonxai.cpp](golden-master/bench_vs_bonxai.cpp), [bench_vs_bonxai.rs](examples/bench_vs_bonxai.rs)). Because Bonxai always deduplicates endpoints before raycasting, `discretize=true` is the exact apples-to-apples mode against Bonxai's `RayMode::Exact`:
+Head-to-head on the official **real Freiburg `scan.dat` (`88,206` 3D laser points)** and stress scenes ([bench_vs_bonxai.cpp](../benchmarks/cpp/bench_vs_bonxai.cpp), [bench_vs_bonxai.rs](../benchmarks/rust/bench_vs_bonxai.rs)). Because Bonxai always deduplicates endpoints before raycasting, `discretize=true` is the exact apples-to-apples mode against Bonxai's `RayMode::Exact`:
 
 | Dataset / Scene | C++ OctoMap 1.10 (1c) | C++ Bonxai 2023 (1c, Exact) | **Rust `octomap-rs` (1c — Fair)** | **Rust `octomap-rs` (8c)** | Steady RAM (Octo / Bonxai / Rust) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -24,7 +24,7 @@ Head-to-head on the official **real Freiburg `scan.dat` (`88,206` 3D laser point
 
 ## 2. Full-Stack Robotics Benchmarks (vs. C++ `OctoMap 1.10` + `dynamicEDT3D` + `OcTreeStamped`)
 
-End-to-end benchmarks across all 4 major robotics stacks ([bench_stacks.cpp](golden-master/bench_stacks.cpp), [bench_stacks.rs](examples/bench_stacks.rs), [bench_stacks_py.py](benches/bench_stacks_py.py)):
+End-to-end benchmarks across all 4 major robotics stacks ([bench_stacks.cpp](../benchmarks/cpp/bench_stacks.cpp), [bench_stacks.rs](../benchmarks/rust/bench_stacks.rs), [bench_stacks_py.py](../benchmarks/python/bench_stacks_py.py)):
 
 | Robotics Stack & Workload | C++ 1c (`OctoMap` + `dynamicEDT3D`) | **Rust 1c *(Fair 1c)*** | **Rust 8c** | Python `octomap_rs` (8c) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -42,7 +42,7 @@ End-to-end benchmarks across all 4 major robotics stacks ([bench_stacks.cpp](gol
 
 ## 3. 15-Scenario Stress Benchmark Suite (C++ vs Rust vs Python — 100% Bit-Exact)
 
-Run sequentially across [bench_stress.cpp](golden-master/bench_stress.cpp), [bench_stress.rs](examples/bench_stress.rs), and [bench_python.py](benches/bench_python.py):
+Run sequentially across [bench_stress.cpp](../benchmarks/cpp/bench_stress.cpp), [bench_stress.rs](../benchmarks/rust/bench_stress.rs), and [bench_python.py](../benchmarks/python/bench_python.py):
 
 | Stress Scenario | C++ OctoMap 1.10 (1c) | Rust (1c) | Rust (8c) | Python `octomap_rs` (8c) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -78,7 +78,7 @@ Run sequentially across [bench_stress.cpp](golden-master/bench_stress.cpp), [ben
 
 ## 5. Real-Sensor-Rate Replay (`10 Hz` & `20 Hz` — Frame-Drop Benchmark)
 
-Replaying 32-beam (`32k` rays/scan) and 64-beam (`65k` rays/scan) LiDAR trajectories inside real **Freiburg Building 079** (`geb079.bt` @ `5cm`) on a fixed sensor clock with ROS 2 `BestEffort` (`queue_size=1`) drop-stale-scan semantics ([examples/replay_sensor_rate.py](examples/replay_sensor_rate.py) — also supports real Freiburg `.graph` and KITTI `.bin` + `poses.txt` sequences):
+Replaying 32-beam (`32k` rays/scan) and 64-beam (`65k` rays/scan) LiDAR trajectories inside real **Freiburg Building 079** (`geb079.bt` @ `5cm`) on a fixed sensor clock with ROS 2 `BestEffort` (`queue_size=1`) drop-stale-scan semantics ([replay_sensor_rate.py](../benchmarks/python/replay_sensor_rate.py) — also supports real Freiburg `.graph` and KITTI `.bin` + `poses.txt` sequences):
 
 | LiDAR Stream (`5cm`, Freiburg 079) | Engine | Mean / p95 Latency | Sustained Rate | Dropped @ **10 Hz** (`100ms`) | Dropped @ **20 Hz** (`50ms`) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -106,9 +106,9 @@ Replaying 32-beam (`32k` rays/scan) and 64-beam (`65k` rays/scan) LiDAR trajecto
 ## 7. Formal Proofs, Differential Fuzzing & Reproducing Benchmarks
 
 ### Verification & Correctness Proofs
-- **Live Stateful Differential Fuzzing vs C++ OctoMap 1.10** ([examples/diff_fuzz.rs](examples/diff_fuzz.rs), [golden-master/diff_fuzz_cpp.cpp](golden-master/diff_fuzz_cpp.cpp)):
+- **Live Stateful Differential Fuzzing vs C++ OctoMap 1.10** ([diff_fuzz.rs](../verification/diff_fuzz.rs), [diff_fuzz_cpp.cpp](../verification/golden-master/diff_fuzz_cpp.cpp)):
   - Verified **5,000 / 5,000** randomized stateful episodes (**183,850** random ops mixing single-threaded & 64-shard Rayon parallel `insertPointCloud`, `insertRay`, `updateNode`, `setNodeValue`, `deleteNode`, `prune`, `expand`, `updateInnerOccupancy`, `toMaxLikelihood`, `setProb*`, `useBBXLimit`, `clear`), **200,000** `search()` queries, **100,000** `castRay()` queries, and **5,000 / 5,000 byte-for-byte identical `.ot` & `.bt` files** (`0` mismatches).
-- **Exhaustive Algebraic & Structural Invariant Proofs** ([crates/octomap-core/src/proofs.rs](crates/octomap-core/src/proofs.rs)):
+- **Exhaustive Algebraic & Structural Invariant Proofs** ([proofs.rs](../crates/octomap-core/src/proofs.rs)):
   - Complete **$2^{48}$ Morton bijectivity proof** (exhaustive `2^16` per-axis check + disjoint bit-lane partition theorem).
   - Complete **$2^{48}$ dilated-Morton DDA stepping proof** (`step_dilated` exact for all `65,536` values × 3 axes × `±1`).
   - **64-shard disjointness proof** (proving zero cross-shard aliasing across all depth `11..=16` descendants).
@@ -143,11 +143,11 @@ cargo run --release --example bench_stacks
 cargo run --release --example bench_stress
 
 # Real-sensor-rate LiDAR replay benchmark (10 Hz & 20 Hz frame-drop rate)
-python3 examples/replay_sensor_rate.py --geb079 --frames 50 --rays 32768 --res 0.05 --hz 10 20
-python3 examples/replay_sensor_rate.py --graph path/to/scans.graph --res 0.05 --hz 10 20
-python3 examples/replay_sensor_rate.py --kitti path/to/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
+python3 benchmarks/python/replay_sensor_rate.py --geb079 --frames 50 --rays 32768 --res 0.05 --hz 10 20
+python3 benchmarks/python/replay_sensor_rate.py --graph path/to/scans.graph --res 0.05 --hz 10 20
+python3 benchmarks/python/replay_sensor_rate.py --kitti path/to/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
 
 # Interactive 3D side-by-side Rerun.io demo
-python3 examples/rerun_side_by_side_demo.py --frames 45 --points 20000 --res 0.08 --save demo_side_by_side.rrd
+python3 benchmarks/python/rerun_side_by_side_demo.py --frames 45 --points 20000 --res 0.08 --save demo_side_by_side.rrd
 rerun demo_side_by_side.rrd
 ```

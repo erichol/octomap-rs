@@ -8,7 +8,7 @@ use octomap_core::{ColorOcTree, OcTree, OcTreeKey};
 
 #[test]
 fn test_geb079_bt_matches_cpp_ground_truth() {
-    let bt_path = Path::new("golden-master/fixtures/geb079.bt");
+    let bt_path = Path::new("verification/golden-master/fixtures/geb079.bt");
     let raw_bytes = std::fs::read(bt_path).expect("read geb079.bt fixture");
     let tree = OcTree::from_bt_bytes(&raw_bytes).expect("parse geb079.bt");
 
@@ -49,7 +49,7 @@ fn test_geb079_bt_matches_cpp_ground_truth() {
 
 #[test]
 fn test_golden_keys_parity_with_cpp() {
-    let path = Path::new("golden-master/build/golden_keys.txt");
+    let path = Path::new("verification/golden-master/build/golden_keys.txt");
     if !path.exists() {
         eprintln!("Skipping C++ golden_keys.txt test (build golden-master first)");
         return;
@@ -99,7 +99,7 @@ fn test_golden_keys_parity_with_cpp() {
 
 #[test]
 fn test_golden_dda_rays_parity_with_cpp() {
-    let path = Path::new("golden-master/build/golden_rays.txt");
+    let path = Path::new("verification/golden-master/build/golden_rays.txt");
     if !path.exists() {
         eprintln!("Skipping C++ golden_rays.txt test (build golden-master first)");
         return;
@@ -151,8 +151,8 @@ fn test_golden_dda_rays_parity_with_cpp() {
 
 #[test]
 fn test_golden_synthetic_bt_exact_byte_parity_with_cpp() {
-    let path = Path::new("golden-master/build/golden_synthetic.bt");
-    let pts_path = Path::new("golden-master/build/golden_synthetic_points.bin");
+    let path = Path::new("verification/golden-master/build/golden_synthetic.bt");
+    let pts_path = Path::new("verification/golden-master/build/golden_synthetic_points.bin");
     if !path.exists() || !pts_path.exists() {
         eprintln!("Skipping C++ golden_synthetic.bt test (build golden-master first)");
         return;
@@ -199,8 +199,8 @@ fn test_golden_synthetic_bt_exact_byte_parity_with_cpp() {
 
 #[test]
 fn test_golden_spherical_bt_exact_byte_parity_with_cpp() {
-    let cpp_path = Path::new("golden-master/build/golden_spherical.bt");
-    let rust_path = Path::new("golden-master/build/rust_spherical.bt");
+    let cpp_path = Path::new("verification/golden-master/build/golden_spherical.bt");
+    let rust_path = Path::new("verification/golden-master/build/rust_spherical.bt");
     if !cpp_path.exists() || !rust_path.exists() {
         eprintln!("Skipping spherical .bt comparison (run dump_golden + octomap-cli first)");
         return;
@@ -215,8 +215,8 @@ fn test_golden_spherical_bt_exact_byte_parity_with_cpp() {
 
 #[test]
 fn test_golden_synthetic_ot_exact_byte_parity_with_cpp() {
-    let ot_path = Path::new("golden-master/build/golden_synthetic.ot");
-    let pts_path = Path::new("golden-master/build/golden_synthetic_points.bin");
+    let ot_path = Path::new("verification/golden-master/build/golden_synthetic.ot");
+    let pts_path = Path::new("verification/golden-master/build/golden_synthetic_points.bin");
     if !ot_path.exists() || !pts_path.exists() {
         eprintln!("Skipping golden_synthetic.ot test (build golden-master first)");
         return;
@@ -254,7 +254,7 @@ fn test_golden_synthetic_ot_exact_byte_parity_with_cpp() {
 
 #[test]
 fn test_golden_color_octree_ot_exact_byte_parity_with_cpp() {
-    let ot_path = Path::new("golden-master/build/golden_color.ot");
+    let ot_path = Path::new("verification/golden-master/build/golden_color.ot");
     if !ot_path.exists() {
         eprintln!("Skipping golden_color.ot test (build golden-master first)");
         return;

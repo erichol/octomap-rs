@@ -1,5 +1,5 @@
 """Full-Stack Robotics Benchmark Suite for Python `octomap_rs` (PyO3 + NumPy),
-matching `golden-master/bench_stacks.cpp` and `examples/bench_stacks.rs`.
+matching `verification/golden-master/bench_stacks.cpp` and `examples/bench_stacks.rs`.
 """
 
 import math
@@ -59,7 +59,7 @@ def gen_tabletop(n=100_000):
 
 def main():
     print("=== Python octomap_rs Full-Stack Robotics Benchmarks ===")
-    geb = octomap_rs.OcTree.read_bt("golden-master/fixtures/geb079.bt")
+    geb = octomap_rs.OcTree.read_bt("verification/golden-master/fixtures/geb079.bt")
     office_pc = gen_office(60_000)
     office = octomap_rs.OcTree(0.05)
     office.insert_point_cloud(office_pc, (0.0, 0.0, 0.0), -1.0)

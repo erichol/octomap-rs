@@ -6,7 +6,7 @@
 
 ## 1. C++ & ROS 2 (`octomap-cxx`)
 
-Drop [crates/octomap-cxx](crates/octomap-cxx) into any CMake or ROS 2 `colcon` workspace (ships with [CMakeLists.txt](crates/octomap-cxx/CMakeLists.txt), [package.xml](crates/octomap-cxx/package.xml), [octomap_rs_compat.hpp](crates/octomap-cxx/include/octomap_rs_compat.hpp), and [octomap_rs_server_node.cpp](crates/octomap-cxx/src/octomap_rs_server_node.cpp)).
+Drop [crates/octomap-cxx](../crates/octomap-cxx) into any CMake or ROS 2 `colcon` workspace (ships with [CMakeLists.txt](../crates/octomap-cxx/CMakeLists.txt), [package.xml](../crates/octomap-cxx/package.xml), [octomap_rs_compat.hpp](../crates/octomap-cxx/include/octomap_rs_compat.hpp), and [octomap_rs_server_node.cpp](../crates/octomap-cxx/src/octomap_rs_server_node.cpp)).
 
 ### Drop-in replacement in existing C++ code
 ```cpp
@@ -91,7 +91,7 @@ st.insert_point_cloud_stamped(points_nx3, timestamp=100, origin=(0, 0, 0), max_r
 st.degrade_outdated_nodes_at(current_time=200, time_thres=30)
 ```
 
-Full type stubs live in [crates/octomap-py/octomap_rs.pyi](crates/octomap-py/octomap_rs.pyi).
+Full type stubs live in [crates/octomap-py/octomap_rs.pyi](../crates/octomap-py/octomap_rs.pyi).
 
 ---
 
@@ -141,7 +141,7 @@ By default, parallel operations use all CPU cores via Rayon. To cap threads or r
 ## 5. CLI (`octomap-cli`)
 
 ```bash
-cargo run --release -p octomap-cli -- graph2tree -i golden-master/fixtures/spherical_scan.graph -o map.bt -r 0.05
+cargo run --release -p octomap-cli -- graph2tree -i verification/golden-master/fixtures/spherical_scan.graph -o map.bt -r 0.05
 cargo run --release -p octomap-cli -- inspect map.bt
 cargo run --release -p octomap-cli -- convert -i map.ot -o map.bt
 cargo run --release -p octomap-cli -- benchmark -r 0.05 -p 100000 -t 8

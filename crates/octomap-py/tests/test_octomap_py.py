@@ -122,7 +122,7 @@ class TestOctoMapPyHardening(unittest.TestCase):
         self.assertEqual(c_inv.shape, (0, 3))
 
     def test_bbx_single_vs_batch_exact_parity_and_copy_isolation(self):
-        t = octomap_rs.OcTree.read_bt("golden-master/fixtures/geb079.bt")
+        t = octomap_rs.OcTree.read_bt("verification/golden-master/fixtures/geb079.bt")
         mins = np.array(
             [[-2.0 + i * 0.5, -2.0, 0.0] for i in range(16)], dtype=np.float32
         )
@@ -186,7 +186,7 @@ class TestOctoMapPyHardening(unittest.TestCase):
                 octomap_rs.ColorOcTree.read_ot(bad_path)
 
     def test_concurrent_python_readers_thread_safety(self):
-        t = octomap_rs.OcTree.read_bt("golden-master/fixtures/geb079.bt")
+        t = octomap_rs.OcTree.read_bt("verification/golden-master/fixtures/geb079.bt")
         dirs = np.array(
             [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]] * 250,
             dtype=np.float32,
@@ -204,7 +204,7 @@ class TestOctoMapPyHardening(unittest.TestCase):
         self.assertEqual(len(set(results)), 1, "concurrent reads must be 100% deterministic")
 
     def test_esdf_grid2d_change_detection_and_stamped(self):
-        t = octomap_rs.OcTree.read_bt("golden-master/fixtures/geb079.bt")
+        t = octomap_rs.OcTree.read_bt("verification/golden-master/fixtures/geb079.bt")
 
         # 1. Parallel 3D ESDF (unsigned + signed + gradients + numpy volume)
         esdf = t.compute_esdf_bbx((-2.0, -2.0, 0.0), (2.0, 2.0, 2.0), max_dist=3.0, signed=False)

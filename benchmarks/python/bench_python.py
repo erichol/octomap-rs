@@ -1,5 +1,5 @@
 """Diverse, difficult stress benchmark suite for Python `octomap_rs` (PyO3 + NumPy).
-Matches `golden-master/bench_stress.cpp` and `examples/bench_stress.rs` scenario-for-scenario.
+Matches `verification/golden-master/bench_stress.cpp` and `examples/bench_stress.rs` scenario-for-scenario.
 """
 
 import math
@@ -230,7 +230,7 @@ def main():
     print(f"PY_STRESS s6_extreme_coords_40k ms_8t={ms6:.3f} nodes={nodes[0]}")
 
     # S7, S8, S9 on real Freiburg geb079.bt
-    t_geb = octomap_rs.OcTree.read_bt("golden-master/fixtures/geb079.bt")
+    t_geb = octomap_rs.OcTree.read_bt("verification/golden-master/fixtures/geb079.bt")
 
     # S7: 100k parallel cast_ray_batch
     i = np.arange(100_000, dtype=np.float32)

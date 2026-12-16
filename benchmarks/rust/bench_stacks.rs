@@ -1,4 +1,4 @@
-//! Full-Stack Robotics Benchmark Suite for `octomap-rs` matching `golden-master/bench_stacks.cpp`
+//! Full-Stack Robotics Benchmark Suite for `octomap-rs` matching `verification/golden-master/bench_stacks.cpp`
 //! and `benches/bench_stacks_py.py` across all 4 robotics stacks:
 //!   Stack 1: UAV / Drone Planner (parallel exact 3D ESDF + gradients + full tick)
 //!   Stack 2: Nav2 / AMR / Quadruped (2D OccupancyGrid projection + OcTreeStamped decay + full tick)
@@ -87,7 +87,7 @@ fn main() {
         .build()
         .unwrap();
 
-    let geb = OcTree::read_bt_file("golden-master/fixtures/geb079.bt").unwrap();
+    let geb = OcTree::read_bt_file("verification/golden-master/fixtures/geb079.bt").unwrap();
 
     let office_pc = gen_office(60_000);
     let mut office = OcTree::new(0.05);

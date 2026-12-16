@@ -2,9 +2,9 @@
 
 **Drop-in replacement for C++ OctoMap (`1.10`) and `dynamicEDT3D` — compiled Rust underneath, usable from C++/ROS 2, Python, or Rust.**
 
-![octomap-rs vs C++ OctoMap](assets/demo_side_by_side.gif)
+![octomap-rs vs C++ OctoMap](docs/assets/demo_side_by_side.gif)
 
-> 45-frame moving LiDAR corridor (`20k` rays/frame @ `8cm`), Apple Silicon arm64 (`-O3` vs `--release`). Replay in 3D with [examples/rerun_side_by_side_demo.py](examples/rerun_side_by_side_demo.py).
+> 45-frame moving LiDAR corridor (`20k` rays/frame @ `8cm`), Apple Silicon arm64 (`-O3` vs `--release`). Replay in 3D with [benchmarks/python/rerun_side_by_side_demo.py](benchmarks/python/rerun_side_by_side_demo.py).
 
 ---
 
@@ -22,17 +22,17 @@
 | **32-beam @ 10 / 20 Hz** (`32k` rays) | `135 ms` · **50% / 68% dropped** | `46 ms` · **0% / 0% dropped** | `8.4 ms` · **0% / 0% dropped** |
 | **64-beam @ 10 / 20 Hz** (`65k` rays) | `236 ms` · **63% / 80% dropped** | `85 ms` · **0% / 50% dropped** | `15.2 ms` · **0% / 0% dropped** |
 
-![Speedup vs C++ OctoMap 1.10](assets/benchmarks_overview.png)
+![Speedup vs C++ OctoMap 1.10](docs/assets/benchmarks_overview.png)
 
-![Memory Usage vs C++ OctoMap 1.10](assets/ram_overview.png)
+![Memory Usage vs C++ OctoMap 1.10](docs/assets/ram_overview.png)
 
 > Setup: Apple Silicon arm64, strictly sequential runs, upstream C++ OctoMap 1.10 (`-O3`, 1c) vs `octomap-rs` (`--release`, 1c & 8c) on real Freiburg datasets (`scan.dat`, `geb079.bt`) and standard robotics workloads.
 
-![3D Octree, 3D ESDF, and 2D OccupancyGrid](assets/esdf_and_grid2d.gif)
+![3D Octree, 3D ESDF, and 2D OccupancyGrid](docs/assets/esdf_and_grid2d.gif)
 
 > One map, three outputs: 3D occupancy, 3D obstacle-distance field (ESDF) for drones/arms, and 2D floorplan for Nav2.
 
-[Full benchmarks, Bonxai comparison & architecture →](BENCHMARKS.md)
+[Full benchmarks, Bonxai comparison & architecture →](docs/BENCHMARKS.md)
 
 ---
 
@@ -65,7 +65,7 @@ tree.insert_point_cloud(&points, glam::Vec3A::ZERO, 20.0, false, false);
 tree.write_bt_file("map.bt")?;
 ```
 
-[Full usage guide (C++/ROS 2, Python, Rust, CLI & thread control) →](USAGE.md)
+[Full usage guide (C++/ROS 2, Python, Rust, CLI & thread control) →](docs/USAGE.md)
 
 ---
 

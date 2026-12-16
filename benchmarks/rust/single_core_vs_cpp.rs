@@ -69,7 +69,7 @@ fn bench_single_core_dda_and_bt(c: &mut Criterion) {
         });
     });
 
-    let bt_path = std::path::Path::new("golden-master/fixtures/geb079.bt");
+    let bt_path = std::path::Path::new("verification/golden-master/fixtures/geb079.bt");
     if let Ok(bt_bytes) = std::fs::read(bt_path) {
         c.bench_function("bt_parse_geb079", |b| {
             b.iter(|| {

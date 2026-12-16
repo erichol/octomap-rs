@@ -2,16 +2,16 @@
 """Side-by-Side Live 3D Rerun.io Benchmark Demo: `octomap-rs` (Rust) vs C++ OctoMap 1.10.
 
 Streams an identical moving 3D LiDAR trajectory into BOTH `octomap-rs` (via PyO3 + NumPy)
-and upstream C++ OctoMap 1.10 (`golden-master/build/demo_stream_cpp`, -O3), logging both
+and upstream C++ OctoMap 1.10 (`verification/golden-master/build/demo_stream_cpp`, -O3), logging both
 3D multi-resolution voxel maps and per-frame latency telemetry onto a shared **real wall-clock**
 Rerun timeline so the speedup plays out live in a side-by-side 3-pane viewer.
 
 Usage:
     # Record a .rrd file (open anytime with `rerun demo_side_by_side.rrd`):
-    .venv/bin/python examples/rerun_side_by_side_demo.py --save demo_side_by_side.rrd
+    .venv/bin/python benchmarks/python/rerun_side_by_side_demo.py --save demo_side_by_side.rrd
 
     # Or launch the live Rerun desktop viewer immediately:
-    .venv/bin/python examples/rerun_side_by_side_demo.py --spawn
+    .venv/bin/python benchmarks/python/rerun_side_by_side_demo.py --spawn
 """
 
 import argparse
@@ -185,7 +185,7 @@ def main():
     parser.add_argument("--points", type=int, default=20000, help="Rays per LiDAR frame (default: 20000)")
     parser.add_argument("--res", type=float, default=0.08, help="Voxel resolution in meters (default: 0.08)")
     parser.add_argument("--max-range", type=float, default=14.0, help="LiDAR max range in meters (default: 14.0)")
-    parser.add_argument("--cpp-bin", type=str, default="golden-master/build/demo_stream_cpp", help="Path to C++ helper binary")
+    parser.add_argument("--cpp-bin", type=str, default="verification/golden-master/build/demo_stream_cpp", help="Path to C++ helper binary")
     parser.add_argument("--save", type=str, default="demo_side_by_side.rrd", help="Output .rrd recording path")
     parser.add_argument("--spawn", action="store_true", help="Launch live Rerun viewer instead of only saving .rrd")
     args = parser.parse_args()

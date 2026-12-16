@@ -317,8 +317,8 @@ static void run_cpp_benchmark(const std::string& fixtures_dir) {
 
 int main(int argc, char** argv) {
     std::string mode = (argc > 1) ? argv[1] : "--dump";
-    std::string out_dir = (argc > 2) ? argv[2] : "golden-master/build";
-    std::string fixtures_dir = (argc > 3) ? argv[3] : "golden-master/fixtures";
+    std::string out_dir = (argc > 2) ? argv[2] : "verification/golden-master/build";
+    std::string fixtures_dir = (argc > 3) ? argv[3] : "verification/golden-master/fixtures";
 
     if (mode == "--bench") {
         run_cpp_benchmark(fixtures_dir);

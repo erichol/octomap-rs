@@ -1,5 +1,5 @@
 //! Diverse, difficult robotics stress benchmark suite for `octomap-rs` v3
-//! matching `golden-master/bench_stress.cpp` and `benches/bench_python.py`.
+//! matching `verification/golden-master/bench_stress.cpp` and `benches/bench_python.py`.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -392,7 +392,7 @@ fn main() {
 
     // S7, S8, S9 on real Freiburg geb079.bt
     {
-        let tree = OcTree::read_bt_file("golden-master/fixtures/geb079.bt").unwrap();
+        let tree = OcTree::read_bt_file("verification/golden-master/fixtures/geb079.bt").unwrap();
 
         // S7: 100,000 castRay (1-core vs 8-core parallel cast_ray_batch)
         let golden = std::f32::consts::PI * (3.0 - 5.0f32.sqrt());

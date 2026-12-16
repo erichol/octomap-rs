@@ -6,7 +6,7 @@ members = [
     "crates/octomap-cli",
     "crates/octomap-cxx",
 ]
-exclude = ["fuzz", "crates/octomap-py"]
+exclude = ["verification/fuzz", "crates/octomap-py"]
 
 [workspace.package]
 version = "0.1.0"
@@ -50,13 +50,43 @@ criterion.workspace = true
 glam = { workspace = true, features = ["std"] }
 rayon.workspace = true
 
+[[test]]
+name = "golden_master"
+path = "verification/tests/golden_master.rs"
+
+[[test]]
+name = "hardening"
+path = "verification/tests/hardening.rs"
+
 [[bench]]
 name = "single_core_vs_cpp"
+path = "benchmarks/rust/single_core_vs_cpp.rs"
 harness = false
 
 [[bench]]
 name = "multicore_scaling"
+path = "benchmarks/rust/multicore_scaling.rs"
 harness = false
+
+[[example]]
+name = "bench_stacks"
+path = "benchmarks/rust/bench_stacks.rs"
+
+[[example]]
+name = "bench_stress"
+path = "benchmarks/rust/bench_stress.rs"
+
+[[example]]
+name = "bench_vs_bonxai"
+path = "benchmarks/rust/bench_vs_bonxai.rs"
+
+[[example]]
+name = "diff_fuzz"
+path = "verification/diff_fuzz.rs"
+
+[[example]]
+name = "soak_fuzz"
+path = "verification/soak_fuzz.rs"
 
 [profile.release]
 opt-level = 3

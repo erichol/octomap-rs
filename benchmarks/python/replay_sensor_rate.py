@@ -10,9 +10,9 @@ Supported datasets:
   3. --kitti <seq_dir>: Real KITTI Odometry sequence (`velodyne/*.bin` + optional `poses.txt`)
 
 Examples:
-  python3 examples/replay_sensor_rate.py --geb079 --frames 50 --rays 32768 --res 0.05 --hz 10 20
-  python3 examples/replay_sensor_rate.py --graph /tmp/fr_079_corridor.graph --res 0.05 --hz 10 20
-  python3 examples/replay_sensor_rate.py --kitti /data/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
+  python3 benchmarks/python/replay_sensor_rate.py --geb079 --frames 50 --rays 32768 --res 0.05 --hz 10 20
+  python3 benchmarks/python/replay_sensor_rate.py --graph /tmp/fr_079_corridor.graph --res 0.05 --hz 10 20
+  python3 benchmarks/python/replay_sensor_rate.py --kitti /data/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from typing import List, Tuple
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 import octomap_rs  # noqa: E402
 
@@ -306,7 +306,7 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=8, help="Multi-core thread count (default: 8)")
     args = ap.parse_args()
 
-    cpp_bin = ROOT / "golden-master" / "build" / "demo_stream_cpp"
+    cpp_bin = ROOT / "verification" / "golden-master" / "build" / "demo_stream_cpp"
     if not cpp_bin.exists():
         raise FileNotFoundError(f"C++ helper binary not found at {cpp_bin}. Build golden-master first.")
 
@@ -317,7 +317,7 @@ def main() -> None:
         dataset_name = f"KITTI Odometry ({args.kitti.name})"
         frames = load_kitti_sequence(args.kitti, max_frames=args.frames)
     else:
-        bt = ROOT / "golden-master" / "fixtures" / "geb079.bt"
+        bt = ROOT / "verification" / "golden-master" / "fixtures" / "geb079.bt"
         dataset_name = f"Freiburg Building 079 ({args.frames}x {args.rays:,} rays @ {args.res*100:.0f}cm)"
         frames = load_geb079_lidar_sequence(bt, args.frames, args.rays, args.max_range)
 
