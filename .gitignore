@@ -12,5 +12,3 @@
 *.rrd
 .DS_Store
 *.swp
-/Cargo.lock
-/crates/octomap-py/Cargo.lock

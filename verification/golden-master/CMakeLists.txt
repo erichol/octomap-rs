@@ -1,60 +1,69 @@
 cmake_minimum_required(VERSION 3.16)
-project(octomap_golden_master LANGUAGES CXX)
+project(octomap_rs_cpp_reference LANGUAGES CXX)
+
+# Builds upstream C++ OctoMap 1.10 (+ dynamicEDT3D) from source together with the
+# golden-master dumpers, the differential fuzzer and all C++ benchmark runners.
+#
+#   cmake -S verification/golden-master -B verification/golden-master/build \
+#         -DOCTOMAP_CPP_DIR=/path/to/octomap [-DBONXAI_DIR=/path/to/Bonxai]
+#   cmake --build verification/golden-master/build -j
+#
+# Everything, including the OctoMap library itself, is compiled with the same
+# optimisation flags (Release: -O3 -DNDEBUG) so the C++ baseline is never handicapped.
+# -ffp-contract=off matches Rust, which never fuses multiply-adds; it is required for
+# bit-exact parity and puts both implementations on equal floating-point footing.
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
+add_compile_options(-ffp-contract=off)
 
-# Option 1: System-installed OctoMap 1.10 (e.g. apt/brew/ROS 2)
-find_package(octomap 1.10 QUIET)
-
-if(octomap_FOUND)
-    message(STATUS "Using system OctoMap: ${OCTOMAP_INCLUDE_DIRS}")
-    add_executable(dump_golden dump_golden.cpp)
-    target_include_directories(dump_golden PRIVATE ${OCTOMAP_INCLUDE_DIRS})
-    target_link_libraries(dump_golden PRIVATE ${OCTOMAP_LIBRARIES})
-    add_executable(demo_stream_cpp demo_stream_cpp.cpp)
-    target_include_directories(demo_stream_cpp PRIVATE ${OCTOMAP_INCLUDE_DIRS})
-    target_link_libraries(demo_stream_cpp PRIVATE ${OCTOMAP_LIBRARIES})
-    add_executable(diff_fuzz_cpp diff_fuzz_cpp.cpp)
-    target_include_directories(diff_fuzz_cpp PRIVATE ${OCTOMAP_INCLUDE_DIRS})
-    target_link_libraries(diff_fuzz_cpp PRIVATE ${OCTOMAP_LIBRARIES})
-    add_executable(bench_mcap_cpp ../../benchmarks/cpp/bench_mcap_cpp.cpp)
-    target_include_directories(bench_mcap_cpp PRIVATE ${OCTOMAP_INCLUDE_DIRS})
-    target_link_libraries(bench_mcap_cpp PRIVATE ${OCTOMAP_LIBRARIES})
-else()
-    # Option 2: Upstream source checkout via -DOCTOMAP_CPP_DIR=/path/to/octomap
-    set(OCTOMAP_CPP_DIR "" CACHE PATH "Path to upstream OctoMap/octomap checkout")
-    if(NOT OCTOMAP_CPP_DIR)
-        message(FATAL_ERROR "OctoMap 1.10 not found. Install liboctomap-dev or pass -DOCTOMAP_CPP_DIR=/path/to/octomap")
-    endif()
-
-    set(OCTOMAP_SRC_ROOT "${OCTOMAP_CPP_DIR}/octomap")
-    add_library(octomap_ref STATIC
-        "${OCTOMAP_SRC_ROOT}/src/AbstractOcTree.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/AbstractOccupancyOcTree.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/OcTree.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/ColorOcTree.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/OcTreeNode.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/Pointcloud.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/ScanGraph.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/CountingOcTree.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/math/Vector3.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/math/Quaternion.cpp"
-        "${OCTOMAP_SRC_ROOT}/src/math/Pose6D.cpp"
-    )
-    target_include_directories(octomap_ref PUBLIC "${OCTOMAP_SRC_ROOT}/include")
-
-    add_executable(dump_golden dump_golden.cpp)
-    target_link_libraries(dump_golden PRIVATE octomap_ref)
-    add_executable(demo_stream_cpp demo_stream_cpp.cpp)
-    target_link_libraries(demo_stream_cpp PRIVATE octomap_ref)
-    add_executable(diff_fuzz_cpp diff_fuzz_cpp.cpp)
-    target_link_libraries(diff_fuzz_cpp PRIVATE octomap_ref)
-    add_executable(bench_mcap_cpp ../../benchmarks/cpp/bench_mcap_cpp.cpp)
-    target_link_libraries(bench_mcap_cpp PRIVATE octomap_ref)
+set(OCTOMAP_CPP_DIR "" CACHE PATH "Path to an upstream OctoMap/octomap v1.10.0 checkout")
+if(NOT OCTOMAP_CPP_DIR)
+    message(FATAL_ERROR "Pass -DOCTOMAP_CPP_DIR=/path/to/octomap (git clone --branch v1.10.0 https://github.com/OctoMap/octomap)")
 endif()
 
-target_compile_options(dump_golden PRIVATE -O3)
-target_compile_options(demo_stream_cpp PRIVATE -O3)
-target_compile_options(diff_fuzz_cpp PRIVATE -O2 -DNDEBUG -ffp-contract=off)
-target_compile_options(bench_mcap_cpp PRIVATE -O3 -DNDEBUG)
+set(OM "${OCTOMAP_CPP_DIR}/octomap")
+add_library(octomap_ref STATIC
+    ${OM}/src/AbstractOcTree.cpp
+    ${OM}/src/AbstractOccupancyOcTree.cpp
+    ${OM}/src/OcTree.cpp
+    ${OM}/src/ColorOcTree.cpp
+    ${OM}/src/OcTreeStamped.cpp
+    ${OM}/src/OcTreeNode.cpp
+    ${OM}/src/CountingOcTree.cpp
+    ${OM}/src/Pointcloud.cpp
+    ${OM}/src/ScanGraph.cpp
+    ${OM}/src/math/Vector3.cpp
+    ${OM}/src/math/Quaternion.cpp
+    ${OM}/src/math/Pose6D.cpp
+    ${OCTOMAP_CPP_DIR}/dynamicEDT3D/src/dynamicEDT3D.cpp
+)
+target_include_directories(octomap_ref PUBLIC
+    ${OM}/include
+    ${OCTOMAP_CPP_DIR}/dynamicEDT3D/include
+    ${OCTOMAP_CPP_DIR}/dynamicEDT3D/include/dynamicEDT3D
+)
+
+set(BENCH ${CMAKE_CURRENT_SOURCE_DIR}/../../benchmarks/cpp)
+foreach(t dump_golden demo_stream_cpp diff_fuzz_cpp)
+    add_executable(${t} ${t}.cpp)
+    target_link_libraries(${t} PRIVATE octomap_ref)
+endforeach()
+foreach(t bench_mcap_cpp bench_stress bench_stacks)
+    add_executable(${t} ${BENCH}/${t}.cpp)
+    target_link_libraries(${t} PRIVATE octomap_ref)
+endforeach()
+
+# Optional: OctoMap vs Bonxai head-to-head (header-only Bonxai checkout).
+set(BONXAI_DIR "" CACHE PATH "Path to a Bonxai checkout (optional)")
+if(BONXAI_DIR)
+    add_executable(bench_vs_bonxai ${BENCH}/bench_vs_bonxai.cpp
+        ${BONXAI_DIR}/bonxai_map/src/probabilistic_map.cpp)
+    target_include_directories(bench_vs_bonxai PRIVATE
+        ${BONXAI_DIR}/bonxai_core/include ${BONXAI_DIR}/bonxai_map/include)
+    target_link_libraries(bench_vs_bonxai PRIVATE octomap_ref)
+endif()

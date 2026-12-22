@@ -1,5 +1,13 @@
 # Benchmarks & Verification
 
+> **Building the C++ baseline:** `verification/golden-master/CMakeLists.txt` compiles upstream OctoMap 1.10 (and `dynamicEDT3D`) from source with `-O3 -DNDEBUG` applied to the library *and* every runner, single-threaded (upstream's default `OCTOMAP_OMP=OFF`):
+>
+> ```bash
+> git clone --depth 1 --branch v1.10.0 https://github.com/OctoMap/octomap /tmp/octomap-cpp
+> cmake -S verification/golden-master -B verification/golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp
+> cmake --build verification/golden-master/build -j
+> ```
+
 All benchmarks ran strictly sequentially on Apple Silicon (`arm64`), comparing upstream C++ (`-O3`) against Rust (`--release`) and Python (`octomap_rs` via PyO3 + zero-copy NumPy). We report **strict 1-core vs 1-core** alongside **8-core** so algorithmic/memory-layout gains and multi-core scaling are clearly separated.
 
 ![octomap-rs vs C++ OctoMap 1.10 + dynamicEDT3D speedup overview](assets/benchmarks_overview.png)
@@ -23,7 +31,7 @@ Strictly sequential, isolated native processes (`bench_mcap_cpp` `-O3` vs `bench
 
 ---
 
-## 1. Real Freiburg Laser Data (`scan.dat`) & SOTA Comparison: OctoMap 1.10 vs Bonxai (2023) vs `octomap-rs`
+## 1. Real Freiburg Laser Data (`scan.dat`): OctoMap 1.10 vs Bonxai (2023) vs `octomap-rs`
 
 Head-to-head on the official **real Freiburg `scan.dat` (`88,206` 3D laser points)** and stress scenes ([bench_vs_bonxai.cpp](../benchmarks/cpp/bench_vs_bonxai.cpp), [bench_vs_bonxai.rs](../benchmarks/rust/bench_vs_bonxai.rs)). Because Bonxai always deduplicates endpoints before raycasting, `discretize=true` is the exact apples-to-apples mode against Bonxai's `RayMode::Exact`:
 
@@ -57,7 +65,7 @@ End-to-end benchmarks across all 4 major robotics stacks ([bench_stacks.cpp](../
 
 ---
 
-## 3. 15-Scenario Stress Benchmark Suite (C++ vs Rust vs Python — 100% Bit-Exact)
+## 3. 15-Scenario Stress Benchmark Suite (C++ vs Rust vs Python)
 
 Run sequentially across [bench_stress.cpp](../benchmarks/cpp/bench_stress.cpp), [bench_stress.rs](../benchmarks/rust/bench_stress.rs), and [bench_python.py](../benchmarks/python/bench_python.py):
 

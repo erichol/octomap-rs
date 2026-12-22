@@ -26,8 +26,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/octomap-rs/octomap-rs"
-Repository = "https://github.com/octomap-rs/octomap-rs"
+Homepage = "https://github.com/erichol/octomap-rs"
+Repository = "https://github.com/erichol/octomap-rs"
 
 [tool.maturin]
 module-name = "octomap_rs"

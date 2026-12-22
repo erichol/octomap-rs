@@ -15,6 +15,8 @@
 | **`10 cm` (`6.15M` nodes)** — **`octomap-rs` (1-core fair)** | **`18.3` / `24.6 ms`** | **3.7×** | **`0/200` (0.0%)** | **`159.2 MiB`** (**−25%**) |
 | **`10 cm` (`6.15M` nodes)** — **`octomap-rs` (8-core)** | **`3.9` / `5.4 ms`** | **17.5×** | **`0/200` (0.0%)** | **`145.7 MiB`** (**−32%**) |
 
+> Final node counts match C++ to within 5 out of 32.9M; on the CI golden-master and fuzz scenes the maps are byte-identical.
+>
 > Setup: Apple Silicon arm64, strictly sequential isolated native processes (`bench_mcap_cpp` `-O3` vs `bench_mcap_rs` `--release`), OS Peak RSS via `/usr/bin/time -l`, ROS 2 `BestEffort` (`queue_size=1`) drop model on public ETH RSL GrandTour mission `2024-10-01-11-29-55` (frames `1000..1200`, avg `10,321` pts/scan).
 
 ---
@@ -24,7 +26,7 @@
 - **3×–15× faster on 1 core**, **14×–60× faster on 8 cores** (scales with ray length & resolution)
 - **Zero dropped LiDAR scans** at real 10–20 Hz sensor rates where C++ OctoMap falls behind
 - **32%–67% lower Peak RAM** via cache-linear Morton `OctetBlock` storage
-- **100% compatible & verified:** byte-for-byte `.bt`/`.ot` files, ROS 2 `octomap_msgs`, `octomap_rs_server`, built-in 3D ESDF & 2D Nav2 grid, `#![forbid(unsafe_code)]`, 5,000-episode differential fuzzing & exhaustive proofs
+- **Compatible & verified:** byte-for-byte `.bt`/`.ot` files (checked against C++ OctoMap in CI), ROS 2 `octomap_msgs`, `octomap_rs_server`, built-in 3D ESDF & 2D Nav2 grid, `#![forbid(unsafe_code)]`, 5,000-episode differential fuzzing & exhaustive proofs
 
 ![Speedup vs C++ OctoMap 1.10](docs/assets/benchmarks_overview.png)
 
@@ -49,7 +51,7 @@
 + using namespace octomap_rs::compat;
 ```
 
-**Python** — `pip install octomap-rs`:
+**Python** — `pip install "git+https://github.com/erichol/octomap-rs#subdirectory=crates/octomap-py"`:
 
 ```python
 import octomap_rs
@@ -59,7 +61,7 @@ tree.insert_point_cloud(points_nx3, origin=(0, 0, 0), max_range=20.0)
 esdf = tree.compute_esdf_bbx((-4, -4, 0), (4, 4, 2.5), max_dist=3.0, signed=True)
 ```
 
-**Rust** — `cargo add octomap-core`:
+**Rust** — `cargo add octomap-core --git https://github.com/erichol/octomap-rs`:
 
 ```rust
 let mut tree = octomap_core::OcTree::new(0.05);

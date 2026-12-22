@@ -67,11 +67,10 @@ fn main() {
         }
         pts.clear();
         pts.reserve(npts);
-        for chunk in raw_bytes.chunks_exact(12) {
-            let x = f32::from_le_bytes(chunk[0..4].try_into().unwrap());
-            let y = f32::from_le_bytes(chunk[4..8].try_into().unwrap());
-            let z = f32::from_le_bytes(chunk[8..12].try_into().unwrap());
-            pts.push(Vec3A::new(x, y, z));
+        let (xyz, _) = raw_bytes.as_chunks::<12>();
+        for p in xyz {
+            let f = |i: usize| f32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+            pts.push(Vec3A::new(f(0), f(4), f(8)));
         }
 
         let t0 = Instant::now();

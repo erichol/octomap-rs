@@ -13,7 +13,7 @@ version = "0.1.0"
 edition = "2021"
 license = "BSD-3-Clause"
 authors = ["octomap-rs contributors"]
-repository = "https://github.com/octomap-rs/octomap-rs"
+repository = "https://github.com/erichol/octomap-rs"
 description = "Cache-linear, Morton-coded 3D probabilistic occupancy engine in Rust"
 
 [workspace.dependencies]

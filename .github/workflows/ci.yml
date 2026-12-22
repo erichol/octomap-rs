@@ -59,7 +59,7 @@ jobs:
 
       - name: Build & run C++ Golden Master harness
         run: |
-          cmake -S verification/golden-master -B verification/golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp -DCMAKE_CXX_FLAGS="-O3 -ffp-contract=off"
+          cmake -S verification/golden-master -B verification/golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp 
           cmake --build verification/golden-master/build -j
           ./verification/golden-master/build/dump_golden --dump verification/golden-master/build verification/golden-master/fixtures
 
