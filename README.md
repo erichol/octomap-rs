@@ -56,6 +56,10 @@ tree.write_bt_file("map.bt")?;
 
 More, including the CLI, ROS 2 setup and thread control: [docs/USAGE.md](docs/USAGE.md).
 
+## Acknowledgements
+
+Built by [@erichol](https://github.com/erichol) with AI coding assistants: Google Antigravity (Gemini) and Claude Code (Claude). Commits note the assistant involved with a `Co-Authored-By` line.
+
 ## License
 
 BSD-3-Clause, the same as OctoMap. [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
