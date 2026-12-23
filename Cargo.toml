@@ -5,6 +5,7 @@ members = [
     "crates/octomap-core",
     "crates/octomap-cli",
     "crates/octomap-cxx",
+    "crates/octomap-mcap",
 ]
 exclude = ["verification/fuzz", "crates/octomap-py"]
 
