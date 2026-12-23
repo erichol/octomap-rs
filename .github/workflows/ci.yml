@@ -40,6 +40,25 @@ jobs:
       - name: Run workspace unit & integration tests (release)
         run: cargo test --workspace --release
 
+  mcp-rerun:
+    name: MCP server with Rerun export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (rerun feature)
+        run: cargo clippy -p octomap-mcp --all-targets --features rerun -- -D warnings
+
+      - name: End-to-end MCP stdio test with .rrd export
+        run: cargo test -p octomap-mcp --features rerun --release
+
   golden-master-diff:
     name: Golden Master C++ 1.10 Differential Parity
     runs-on: ubuntu-latest
