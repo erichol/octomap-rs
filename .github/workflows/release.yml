@@ -20,8 +20,8 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-14, target: aarch64-apple-darwin }
+          - { os: macos-14, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +53,7 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64 }
           - { os: ubuntu-24.04-arm, target: aarch64 }
-          - { os: macos-latest, target: universal2-apple-darwin } # one wheel for Apple Silicon + Intel
+          - { os: macos-14, target: universal2-apple-darwin } # one wheel for Apple Silicon + Intel
           - { os: windows-latest, target: x64 }
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +87,8 @@ jobs:
 
   github-release:
     name: GitHub release
-    if: startsWith(github.ref, 'refs/tags/')
+    # always(): publish whatever built; a job re-run later (e.g. no macOS runner) adds its files
+    if: always() && startsWith(github.ref, 'refs/tags/')
     needs: [cli, wheels, sdist]
     runs-on: ubuntu-latest
     permissions:
@@ -104,7 +105,7 @@ jobs:
 
   pypi:
     name: Publish to PyPI
-    if: startsWith(github.ref, 'refs/tags/')
+    if: always() && startsWith(github.ref, 'refs/tags/')
     needs: [wheels, sdist]
     runs-on: ubuntu-latest
     environment: pypi
@@ -117,11 +118,12 @@ jobs:
           path: dist
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
 
   crates-io:
     name: Publish to crates.io
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [cli]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
