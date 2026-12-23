@@ -54,6 +54,20 @@ tree.write_bt_file("map.bt")?;
 
 **[API reference](docs/API.md)**: every function with its arguments and C++ OctoMap equivalent. Guides for ROS 2, the CLI and threads: [docs/USAGE.md](docs/USAGE.md).
 
+## Links
+
+| | |
+| :--- | :--- |
+| Rust crate | [crates.io/crates/octomap-core](https://crates.io/crates/octomap-core) |
+| Rust API docs | [docs.rs/octomap-core](https://docs.rs/octomap-core) |
+| Command-line tool | [crates.io/crates/octomap-cli](https://crates.io/crates/octomap-cli), or prebuilt binaries on the [releases page](https://github.com/erichol/octomap-rs/releases) |
+| Python package | [pypi.org/project/octomap-rs](https://pypi.org/project/octomap-rs/) |
+| API reference | [docs/API.md](docs/API.md) |
+| Usage guide (C++/ROS 2, Python, Rust, CLI) | [docs/USAGE.md](docs/USAGE.md) |
+| Benchmarks and method | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
+| Issues and questions | [github.com/erichol/octomap-rs/issues](https://github.com/erichol/octomap-rs/issues) |
+| Upstream C++ OctoMap | [github.com/OctoMap/octomap](https://github.com/OctoMap/octomap) |
+
 ## Acknowledgements
 
 Built by [@erichol](https://github.com/erichol) with AI coding assistants: Google Antigravity (Gemini) and Claude Code (Claude). Commits note the assistant involved with a `Co-Authored-By` line.
