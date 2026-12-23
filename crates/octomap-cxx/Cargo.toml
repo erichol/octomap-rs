@@ -1,5 +1,6 @@
 [package]
 name = "octomap-cxx"
+publish = false  # built from source via CMake / colcon
 version.workspace = true
 edition.workspace = true
 license.workspace = true
