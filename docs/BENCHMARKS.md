@@ -28,6 +28,19 @@ Mission `2024-10-01-11-29-55`, frames `1000..1200` (200 scans at 10 Hz, about 10
 | 10 cm | **octomap-rs, 1 core** | **18.2 / 24.0 ms** | **3.7×** | **0/200** | **157 MiB** (−22%) | 6,151,328 |
 | 10 cm | **octomap-rs, 8 cores** | **3.9 / 5.3 ms** | **17.1×** | **0/200** | **146 MiB** (−28%) | 6,151,328 |
 
+### Peak memory for the other charted workloads
+
+Each workload runs alone in a fresh process and is measured the same way ([`bench_memory.py`](../benchmarks/python/bench_memory.py)). Both sides produce identical results: node counts, hits and ESDF output match.
+
+| Workload | C++ OctoMap | octomap-rs, 1 core | octomap-rs, 8 cores |
+| :--- | ---: | ---: | ---: |
+| Freiburg scan, 2 cm (22.6M nodes) | 1,773 MiB | **1,098 MiB** (−38%) | **1,256 MiB** (−29%) |
+| Temporal decay (`OcTreeStamped`, 50k rays) | 181 MiB | **94 MiB** (−48%) | **111 MiB** (−39%) |
+| 3D ESDF `12×12×4 m` @ 5 cm, incl. building the map | 323 MiB | **117 MiB** (−64%) | **136 MiB** (−58%) |
+| Ray casting × 100k on `geb079.bt` | 18.4 MiB | 18.6 MiB (+1%) | 19.2 MiB (+4%) |
+
+8-core runs can use a little more memory than 1 core, for per-thread working memory.
+
 ## 2. Freiburg `scan.dat` and Bonxai
 
 Freiburg `scan.dat` is the 88,206-point laser scan that ships with OctoMap; the other three are synthetic scenes. Bonxai always merges duplicate endpoints before ray casting, so OctoMap and `octomap-rs` run with `discretize=true` here, which does the same.
@@ -136,6 +149,10 @@ python3 benchmarks/python/replay_sensor_rate.py --geb079 --frames 50 --rays 3276
 # 2024-10-01-11-29-55 from huggingface.co/datasets/leggedrobotics/grand_tour_dataset and untar them)
 cargo build --release --example bench_mcap_rs
 python3 benchmarks/python/bench_mcap.py --grandtour-dir path/to/mission --start-frame 1000 --frames 200 --res 0.05 --max-range 25
+
+# Peak memory per workload (one process each)
+cargo build --release --example bench_memory
+python3 benchmarks/python/bench_memory.py
 
 # Charts
 python3 benchmarks/python/make_charts.py

@@ -82,6 +82,10 @@ name = "bench_vs_bonxai"
 path = "benchmarks/rust/bench_vs_bonxai.rs"
 
 [[example]]
+name = "bench_memory"
+path = "benchmarks/rust/bench_memory.rs"
+
+[[example]]
 name = "bench_mcap_rs"
 path = "benchmarks/rust/bench_mcap_rs.rs"
 

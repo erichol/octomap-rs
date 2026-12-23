@@ -10,17 +10,15 @@ A drop-in replacement for C++ [OctoMap 1.10](https://github.com/OctoMap/octomap)
 
 ![Speedup vs C++ OctoMap 1.10](docs/assets/speedup.svg)
 
+![Peak memory vs C++ OctoMap 1.10](docs/assets/memory.svg)
+
 ## Why use it
 
 - **Faster.** 4–11× faster than C++ OctoMap on real LiDAR scans on a single core, thanks to cache-friendly Morton-coded storage, and 17–51× with all cores. Across the synthetic and robotics scenarios the single-core range is 0.9–17×; small, dense scenes gain the least.
-- **Leaner.** 22–71% lower peak memory on real LiDAR data.
+- **Leaner.** 22–71% lower peak memory when building maps from real LiDAR scans, and about a third of C++'s memory for the 3D ESDF. Ray casting on an already-loaded map uses about the same memory as C++.
 - **Compatible.** The same occupancy math, `.bt`/`.ot` files and ROS 2 `octomap_msgs`, plus a C++ header that mirrors the `octomap::OcTree` API.
 - **More built in.** A 3D distance field (ESDF) for planners, 2D occupancy grids for Nav2, timestamped trees with decay, and batch ray casting.
 - **Verified.** Byte-for-byte golden-master tests and differential fuzzing against C++ OctoMap, `#![forbid(unsafe_code)]`, and hardened file parsers.
-
-![Peak memory vs C++ OctoMap 1.10](docs/assets/memory.svg)
-
-![3D octree, 3D ESDF and 2D occupancy grid](docs/assets/esdf_and_grid2d.gif)
 
 All benchmarks, the method, the comparison with Bonxai, and how to reproduce everything: **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
 

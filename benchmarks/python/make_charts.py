@@ -23,10 +23,15 @@ SPEEDUP = [
     ("Ray casting 100k", 139.9, 65.8, 11.5),
 ]
 
-# (label, C++ peak RSS MiB, octomap-rs peak RSS MiB) — isolated processes, /usr/bin/time
+# (label, C++ peak RSS MiB, octomap-rs 1-core MiB, octomap-rs 8-core MiB), isolated processes,
+# /usr/bin/time; from bench_mcap.py (GrandTour) and bench_memory.py (the rest)
 MEMORY = [
-    ("GrandTour LiDAR 5 cm", 2303.8, 671.6),
-    ("GrandTour LiDAR 10 cm", 201.9, 146.2),
+    ("GrandTour LiDAR 5 cm", 2303.8, 675.7, 671.6),
+    ("GrandTour LiDAR 10 cm", 201.9, 156.6, 146.2),
+    ("Freiburg scan 2 cm", 1773.2, 1098.3, 1256.2),
+    ("Temporal decay", 180.8, 93.9, 110.8),
+    ("3D ESDF 4.7M voxels", 322.7, 116.9, 136.1),
+    ("Ray casting 100k", 18.4, 18.6, 19.2),
 ]
 
 
@@ -43,7 +48,7 @@ def bar(x0: float, y: float, w: float, h: float, color: str) -> str:
     )
 
 
-def chart(title, rows, series, vmax, ticks, fmt, baseline=None) -> str:
+def chart(title, rows, series, vmax, ticks, fmt, baseline=None, baseline_label="C++ = 1×") -> str:
     W, left, right, top, bh, gap, group = 900, 210, 120, 70, 14, 2, 18
     plot_w = W - left - right
     H = top + len(rows) * (len(series) * (bh + gap) + group) + 30
@@ -70,7 +75,12 @@ def chart(title, rows, series, vmax, ticks, fmt, baseline=None) -> str:
     y = top
     for label, values in rows:
         gh = len(series) * (bh + gap) - gap
-        o.append(f'<text x="24" y="{y + gh / 2 + 4:.1f}" fill="{TEXT}">{esc(label)}</text>')
+        name, _, sub = label.partition("\n")
+        if sub:
+            o.append(f'<text x="24" y="{y + gh / 2 - 3:.1f}" fill="{TEXT}">{esc(name)}</text>')
+            o.append(f'<text x="24" y="{y + gh / 2 + 12:.1f}" fill="{MUTED}" font-size="11">{esc(sub)}</text>')
+        else:
+            o.append(f'<text x="24" y="{y + gh / 2 + 4:.1f}" fill="{TEXT}">{esc(name)}</text>')
         for (name, color), (v, txt) in zip(series, values):
             o.append(bar(left, y, max(sx(v) - left, 2), bh, color))
             o.append(f'<text x="{sx(v) + 6:.1f}" y="{y + bh - 3}" fill="{TEXT}">{esc(txt)}</text>')
@@ -79,7 +89,7 @@ def chart(title, rows, series, vmax, ticks, fmt, baseline=None) -> str:
     if baseline is not None:
         x = sx(baseline)
         o.append(f'<line x1="{x:.1f}" y1="{top - 8}" x2="{x:.1f}" y2="{y_end}" stroke="{MUTED}" stroke-dasharray="3 3"/>')
-        o.append(f'<text x="{x + 4:.1f}" y="{top - 12}" fill="{MUTED}" font-size="11">C++ = 1×</text>')
+        o.append(f'<text x="{x + 4:.1f}" y="{top - 12}" fill="{MUTED}" font-size="11">{baseline_label}</text>')
     o.append("</svg>")
     return "\n".join(o) + "\n"
 
@@ -104,20 +114,21 @@ def main() -> None:
     )
 
     rows = []
-    for label, cpp, rs in MEMORY:
-        rows.append((label, [(cpp, f"{cpp:,.0f} MiB"), (rs, f"{rs:,.0f} MiB ({(rs / cpp - 1) * 100:+.0f}%)")]))
-    vmax = max(c for _, c, _ in MEMORY) * 1.05
+    for label, cpp, r1, r8 in MEMORY:
+        p1, p8 = 100 * r1 / cpp, 100 * r8 / cpp
+        rows.append((f"{label}\nC++: {cpp:,.0f} MiB", [(p1, f"{p1:.0f}%  {r1:,.0f} MiB"), (p8, f"{p8:.0f}%  {r8:,.0f} MiB")]))
     OUT.joinpath("memory.svg").write_text(
         chart(
-            "Peak memory, lower is better (OS peak RSS)",
+            "Peak memory vs C++ OctoMap 1.10 (lower is better)",
             rows,
-            [("C++ OctoMap 1.10", MUTED), ("octomap-rs", BLUE)],
-            vmax,
-            list(range(0, int(vmax) + 1, 500)),
-            lambda t: f"{t:,}",
+            [("octomap-rs 1 core", BLUE), ("octomap-rs 8 cores", ORANGE)],
+            130,
+            [0, 25, 50, 75, 100, 125],
+            lambda t: f"{t}%",
+            baseline=100,
+            baseline_label="C++ = 100%",
         )
     )
-
 
 if __name__ == "__main__":
     main()
