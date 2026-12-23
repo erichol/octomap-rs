@@ -14,12 +14,22 @@ fn ms_since(t0: Instant) -> f64 {
     t0.elapsed().as_secs_f64() * 1000.0
 }
 
+/// Maps built inside a timed region are parked here and dropped after the clock stops,
+/// so timings measure the operation itself, not tree teardown (applied identically in C++).
+static KEEP: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn keep<T: Send + 'static>(v: T) {
+    KEEP.lock().unwrap().push(Box::new(v));
+}
+
 fn median_ms<F: FnMut()>(iters: usize, mut f: F) -> f64 {
     let mut t = Vec::with_capacity(iters);
     for _ in 0..iters {
         let t0 = Instant::now();
         f();
         t.push(ms_since(t0));
+        KEEP.lock().unwrap().clear();
     }
     t.sort_by(|a, b| a.total_cmp(b));
     t[t.len() / 2]
@@ -135,21 +145,25 @@ fn bench_dataset(name: &str, pts: &[Vec3A], orig: Vec3A, res: f64, max_range: f6
         let mut t = OcTree::new(res);
         t.insert_point_cloud_single_thread(black_box(pts), orig, max_range, false, false);
         black_box(t.len());
+        keep(t);
     });
     let rs_1c_dtrue = median_ms(3, || {
         let mut t = OcTree::new(res);
         t.insert_point_cloud_single_thread(black_box(pts), orig, max_range, false, true);
         black_box(t.len());
+        keep(t);
     });
     let rs_8c_dfalse = median_ms(3, || {
         let mut t = OcTree::new(res);
         t.insert_point_cloud(black_box(pts), orig, max_range, false, false);
         black_box(t.len());
+        keep(t);
     });
     let rs_8c_dtrue = median_ms(3, || {
         let mut t = OcTree::new(res);
         t.insert_point_cloud(black_box(pts), orig, max_range, false, true);
         black_box(t.len());
+        keep(t);
     });
 
     let mut t = OcTree::new(res);

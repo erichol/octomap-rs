@@ -13,8 +13,9 @@ def median_ms(iters, fn):
     times = []
     for _ in range(iters):
         t0 = time.perf_counter()
-        fn()
+        result = fn()  # keep maps alive: teardown is not part of the measured operation
         times.append((time.perf_counter() - t0) * 1000.0)
+        del result
     return statistics.median(times)
 
 
@@ -92,6 +93,7 @@ def main():
         t.insert_point_cloud(drone_scan, (0.0, 0.0, 0.0), 10.0)
         e = t.compute_esdf_bbx((-4.0, -4.0, -1.0), (4.0, 4.0, 2.0), 2.5, False, False)
         e.query_gradient_batch(traj)
+        return t
 
     ms_1d = median_ms(3, _uav_tick)
     print(f"PY_STACK s1d_uav_full_tick ms_8t={ms_1d:.3f}")
@@ -119,6 +121,7 @@ def main():
         st = octomap_rs.OcTreeStamped(0.05)
         st.insert_point_cloud_stamped(amr_scan, 100, (0.0, 0.0, 0.0), 10.0)
         st.degrade_outdated_nodes_at(200, 10)
+        return st
 
     ms_2c = median_ms(3, _amr_stamped)
     print(f"PY_STACK s2c_amr_stamped_50k_decay ms_8t={ms_2c:.3f}")
@@ -129,6 +132,7 @@ def main():
         st = octomap_rs.OcTreeStamped(0.05)
         st.insert_point_cloud_stamped(tick_scan, 100, (0.0, 0.0, 0.0), 10.0)
         st.degrade_outdated_nodes_at(200, 10)
+        return st
 
     ms_2d = median_ms(3, _amr_tick)
     print(f"PY_STACK s2d_amr_full_tick_stamped_only ms_8t={ms_2d:.3f}")
@@ -142,6 +146,7 @@ def main():
         t.enable_change_detection(True)
         t.insert_point_cloud(tt_pc, (0.0, 0.0, 0.8), 3.0, False, True)
         chg[0] = t.num_changed_keys()
+        return t
 
     ms_3a = median_ms(3, _moveit_chg)
     print(f"PY_STACK s3a_moveit_tabletop_changedet ms_8t={ms_3a:.3f} changed={chg[0]}")

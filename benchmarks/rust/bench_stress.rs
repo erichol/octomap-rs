@@ -12,12 +12,22 @@ fn ms_since(t0: Instant) -> f64 {
     t0.elapsed().as_secs_f64() * 1000.0
 }
 
+/// Maps built inside a timed region are parked here and dropped after the clock stops,
+/// so timings measure the operation itself, not tree teardown (applied identically in C++).
+static KEEP: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn keep<T: Send + 'static>(v: T) {
+    KEEP.lock().unwrap().push(Box::new(v));
+}
+
 fn median_ms<F: FnMut()>(iters: usize, mut f: F) -> f64 {
     let mut t = Vec::with_capacity(iters);
     for _ in 0..iters {
         let t0 = Instant::now();
         f();
         t.push(ms_since(t0));
+        KEEP.lock().unwrap().clear();
     }
     t.sort_by(|a, b| a.total_cmp(b));
     t[t.len() / 2]
@@ -261,11 +271,13 @@ fn main() {
             let mut t = OcTree::new(0.10);
             t.insert_point_cloud_single_thread(black_box(&pts), Vec3A::ZERO, 60.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.10);
             t.insert_point_cloud(black_box(&pts), Vec3A::ZERO, 60.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s1_outdoor_131k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -279,11 +291,13 @@ fn main() {
             let mut t = OcTree::new(0.01);
             t.insert_point_cloud_single_thread(black_box(&pts), origin, 3.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.01);
             t.insert_point_cloud(black_box(&pts), origin, 3.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s2_tabletop_1cm_100k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
 
@@ -305,12 +319,14 @@ fn main() {
                 let mut ct = ColorOcTree::new(0.01);
                 ct.insert_colored_point_cloud(&pts, &colors, origin, 3.0, false, false);
                 nodes = ct.len();
+                keep(ct);
             });
         });
         let ms_c8 = median_ms(3, || {
             let mut ct = ColorOcTree::new(0.01);
             ct.insert_colored_point_cloud(&pts, &colors, origin, 3.0, false, false);
             nodes = ct.len();
+            keep(ct);
         });
         println!(
             "STRESS s2_tabletop_1cm_color_100k ms_1t={ms_c1:.3} ms_8t={ms_c8:.3} nodes={nodes}"
@@ -325,11 +341,13 @@ fn main() {
             let mut t = OcTree::new(0.05);
             t.insert_point_cloud_single_thread(black_box(&pts), Vec3A::ZERO, -1.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.05);
             t.insert_point_cloud(black_box(&pts), Vec3A::ZERO, -1.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s3_cluttered_office_80k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -344,6 +362,7 @@ fn main() {
                 t.insert_point_cloud_single_thread(f, Vec3A::ZERO, -1.0, false, false);
             }
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.05);
@@ -351,6 +370,7 @@ fn main() {
                 t.insert_point_cloud(f, Vec3A::ZERO, -1.0, false, false);
             }
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s4_dynamic_20x15k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -363,11 +383,13 @@ fn main() {
             let mut t = OcTree::new(0.05);
             t.insert_point_cloud_single_thread(black_box(&pts), Vec3A::ZERO, 4.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.05);
             t.insert_point_cloud(black_box(&pts), Vec3A::ZERO, 4.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s5_maxrange_cutoff_80k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -381,11 +403,13 @@ fn main() {
             let mut t = OcTree::new(0.10);
             t.insert_point_cloud_single_thread(black_box(&pts), origin, 60.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.10);
             t.insert_point_cloud(black_box(&pts), origin, 60.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s6_extreme_coords_40k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -494,11 +518,13 @@ fn main() {
             let mut t = OcTree::new(0.01);
             t.insert_point_cloud_single_thread(black_box(&pts), origin, 3.0, false, true);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.01);
             t.insert_point_cloud(black_box(&pts), origin, 3.0, false, true);
             nodes = t.len();
+            keep(t);
         });
         println!(
             "STRESS s10_tabletop_discretize_100k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}"
@@ -517,6 +543,7 @@ fn main() {
                 t.insert_point_cloud_single_thread(pts, *orig, 20.0, false, false);
             }
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.10);
@@ -524,6 +551,7 @@ fn main() {
                 t.insert_point_cloud(pts, *orig, 20.0, false, false);
             }
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s11_drone_slam_30x10k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -541,12 +569,14 @@ fn main() {
                 let mut ct = ColorOcTree::new(0.02);
                 ct.insert_colored_point_cloud(&pts, &cols, Vec3A::ZERO, 5.0, false, false);
                 nodes = ct.len();
+                keep(ct);
             });
         });
         let ms_8t = median_ms(3, || {
             let mut ct = ColorOcTree::new(0.02);
             ct.insert_colored_point_cloud(&pts, &cols, Vec3A::ZERO, 5.0, false, false);
             nodes = ct.len();
+            keep(ct);
         });
         println!("STRESS s12_vga_rgbd_307k_color ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -592,11 +622,13 @@ fn main() {
             let mut t = OcTree::new(0.02);
             t.insert_point_cloud_single_thread(black_box(&pts), Vec3A::ZERO, -1.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         let ms_8t = median_ms(3, || {
             let mut t = OcTree::new(0.02);
             t.insert_point_cloud(black_box(&pts), Vec3A::ZERO, -1.0, false, false);
             nodes = t.len();
+            keep(t);
         });
         println!("STRESS s14_hotspot_cluster_100k ms_1t={ms_1t:.3} ms_8t={ms_8t:.3} nodes={nodes}");
     }
@@ -616,6 +648,7 @@ fn main() {
             t.write_bt_file("/tmp/octomap_stress_s15_rs.bt").unwrap();
             let bt = OcTree::read_bt_file("/tmp/octomap_stress_s15_rs.bt").unwrap();
             final_nodes = bt.len();
+            keep(t);
         });
         println!("STRESS s15_maint_io_pipeline_3.7M ms={ms:.3} nodes={final_nodes}");
     }

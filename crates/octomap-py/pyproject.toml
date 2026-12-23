@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "octomap-rs"
 version = "0.1.0"
 description = "Drop-in, cache-linear 3D probabilistic occupancy octree & ESDF engine (Rust + zero-copy NumPy)"
-readme = "../../README.md"
+readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["numpy>=1.22"]
 license = { text = "BSD-3-Clause" }

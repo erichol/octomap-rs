@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -21,6 +22,15 @@ static double ms_since(Clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
 
+// Maps built inside a timed region are parked here and destroyed after the clock stops,
+// so timings measure the operation itself, not tree teardown (applied identically in Rust).
+static std::vector<std::shared_ptr<void>> g_keep;
+template <typename T>
+static T& keep(T* p) {
+    g_keep.emplace_back(p);
+    return *p;
+}
+
 template <typename Fn>
 static double median_ms(int iters, Fn&& fn) {
     std::vector<double> t;
@@ -29,6 +39,7 @@ static double median_ms(int iters, Fn&& fn) {
         auto t0 = Clock::now();
         fn();
         t.push_back(ms_since(t0));
+        while (!g_keep.empty()) g_keep.pop_back();
     }
     std::sort(t.begin(), t.end());
     return t[t.size() / 2];
@@ -246,7 +257,7 @@ int main() {
         auto pc = gen_outdoor_lidar();
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.10);
+            auto& t = keep(new octomap::OcTree(0.10));
             t.insertPointCloud(pc, octomap::point3d(0, 0, 0), 60.0, false, false);
             nodes = t.size();
         });
@@ -258,14 +269,14 @@ int main() {
         auto pc = gen_tabletop_1cm(100000);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.01);
+            auto& t = keep(new octomap::OcTree(0.01));
             t.insertPointCloud(pc, octomap::point3d(0.0f, 0.0f, 0.8f), 3.0, false, false);
             nodes = t.size();
         });
         std::cout << "STRESS s2_tabletop_1cm_100k ms=" << ms << " nodes=" << nodes << "\n";
 
         double ms_col = median_ms(3, [&]() {
-            octomap::ColorOcTree ct(0.01);
+            auto& ct = keep(new octomap::ColorOcTree(0.01));
             ct.insertPointCloud(pc, octomap::point3d(0.0f, 0.0f, 0.8f), 3.0, true, false);
             for (size_t i = 0; i < pc.size(); ++i) {
                 ct.integrateNodeColor(pc[i].x(), pc[i].y(), pc[i].z(),
@@ -285,7 +296,7 @@ int main() {
         auto pc = gen_cluttered_office(80000);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.05);
+            auto& t = keep(new octomap::OcTree(0.05));
             t.insertPointCloud(pc, octomap::point3d(0, 0, 0), -1.0, false, false);
             nodes = t.size();
         });
@@ -298,7 +309,7 @@ int main() {
         for (int f = 0; f < 20; ++f) frames.push_back(gen_dynamic_frame(15000, f));
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.05);
+            auto& t = keep(new octomap::OcTree(0.05));
             for (int f = 0; f < 20; ++f) {
                 t.insertPointCloud(frames[f], octomap::point3d(0, 0, 0), -1.0, false, false);
             }
@@ -312,7 +323,7 @@ int main() {
         auto pc = gen_cluttered_office(80000);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.05);
+            auto& t = keep(new octomap::OcTree(0.05));
             t.insertPointCloud(pc, octomap::point3d(0, 0, 0), 4.0, false, false);
             nodes = t.size();
         });
@@ -324,7 +335,7 @@ int main() {
         auto pc = gen_extreme_multiscale(40000);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.10);
+            auto& t = keep(new octomap::OcTree(0.10));
             t.insertPointCloud(pc, octomap::point3d(300.0f, -250.0f, 80.0f), 60.0, false, false);
             nodes = t.size();
         });
@@ -403,7 +414,7 @@ int main() {
         auto pc = gen_tabletop_1cm(100000);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.01);
+            auto& t = keep(new octomap::OcTree(0.01));
             t.insertPointCloud(pc, octomap::point3d(0.0f, 0.0f, 0.8f), 3.0, false, true);
             nodes = t.size();
         });
@@ -417,7 +428,7 @@ int main() {
         for (int f = 0; f < 30; ++f) gen_drone_corridor_frame(10000, f, frames[f], origins[f]);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.10);
+            auto& t = keep(new octomap::OcTree(0.10));
             for (int f = 0; f < 30; ++f) {
                 t.insertPointCloud(frames[f], origins[f], 20.0, false, false);
             }
@@ -431,7 +442,7 @@ int main() {
         auto pc = gen_vga_rgbd_640x480();
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::ColorOcTree ct(0.02);
+            auto& ct = keep(new octomap::ColorOcTree(0.02));
             ct.insertPointCloud(pc, octomap::point3d(0, 0, 0), 5.0, true, false);
             for (size_t i = 0; i < pc.size(); ++i) {
                 ct.integrateNodeColor(pc[i].x(), pc[i].y(), pc[i].z(),
@@ -480,7 +491,7 @@ int main() {
         auto pc = gen_hotspot_cluster(100000);
         size_t nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(0.02);
+            auto& t = keep(new octomap::OcTree(0.02));
             t.insertPointCloud(pc, octomap::point3d(0, 0, 0), -1.0, false, false);
             nodes = t.size();
         });
@@ -495,14 +506,14 @@ int main() {
         base.insertPointCloud(pc, octomap::point3d(0, 0, 0), -1.0, false, false);
         size_t final_nodes = 0;
         double ms = median_ms(3, [&]() {
-            octomap::OcTree t(base);
+            auto& t = keep(new octomap::OcTree(base));
             t.expand();
             t.prune();
             t.write("/tmp/octomap_stress_s15_cpp.ot");
             std::unique_ptr<octomap::AbstractOcTree> ot_loaded(
                 octomap::AbstractOcTree::read("/tmp/octomap_stress_s15_cpp.ot"));
             t.writeBinary("/tmp/octomap_stress_s15_cpp.bt");
-            octomap::OcTree bt_loaded(0.05);
+            auto& bt_loaded = keep(new octomap::OcTree(0.05));
             bt_loaded.readBinary("/tmp/octomap_stress_s15_cpp.bt");
             final_nodes = bt_loaded.size();
         });

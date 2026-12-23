@@ -15,12 +15,22 @@ fn ms_since(t0: Instant) -> f64 {
     t0.elapsed().as_secs_f64() * 1000.0
 }
 
+/// Maps built inside a timed region are parked here and dropped after the clock stops,
+/// so timings measure the operation itself, not tree teardown (applied identically in C++).
+static KEEP: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn keep<T: Send + 'static>(v: T) {
+    KEEP.lock().unwrap().push(Box::new(v));
+}
+
 fn median_ms<F: FnMut()>(iters: usize, mut f: F) -> f64 {
     let mut t = Vec::with_capacity(iters);
     for _ in 0..iters {
         let t0 = Instant::now();
         f();
         t.push(ms_since(t0));
+        KEEP.lock().unwrap().clear();
     }
     t.sort_by(|a, b| a.total_cmp(b));
     t[t.len() / 2]
@@ -195,6 +205,7 @@ fn main() {
                 );
                 let (d, g) = e.query_gradient_batch(traj);
                 black_box((d.len(), g.len()));
+                keep(t);
             });
         });
         let ms_1d = median_ms(3, || {
@@ -208,6 +219,7 @@ fn main() {
             );
             let (d, g) = e.query_gradient_batch(traj);
             black_box((d.len(), g.len()));
+            keep(t);
         });
         println!("STACK s1d_uav_full_tick ms_1t={ms_1d_1t:.3} ms_8t={ms_1d:.3}");
     }
@@ -239,6 +251,7 @@ fn main() {
                 let deg = st.degrade_outdated_nodes_at(200, 10);
                 black_box(deg);
                 st_nodes = st.len();
+                keep(st);
             });
         });
         let ms_2c = median_ms(3, || {
@@ -247,6 +260,7 @@ fn main() {
             let deg = st.degrade_outdated_nodes_at(200, 10);
             black_box(deg);
             st_nodes = st.len();
+            keep(st);
         });
         println!(
             "STACK s2c_amr_stamped_50k_decay ms_1t={ms_2c_1t:.3} ms_8t={ms_2c:.3} nodes={st_nodes}"
@@ -263,6 +277,7 @@ fn main() {
                     .octree()
                     .to_occupancy_grid_2d(0.1, 1.8, [-6.0, -6.0], [6.0, 6.0]);
                 black_box((deg, g.width));
+                keep(st);
             });
         });
         let ms_2d = median_ms(3, || {
@@ -273,6 +288,7 @@ fn main() {
                 .octree()
                 .to_occupancy_grid_2d(0.1, 1.8, [-6.0, -6.0], [6.0, 6.0]);
             black_box((deg, g.width));
+            keep(st);
         });
         println!("STACK s2d_amr_full_tick ms_1t={ms_2d_1t:.3} ms_8t={ms_2d:.3}");
     }
@@ -286,12 +302,14 @@ fn main() {
             t.enable_change_detection(true);
             t.insert_point_cloud_single_thread(&tt_pc, Vec3A::new(0.0, 0.0, 0.8), 3.0, false, true);
             chg = t.num_changed_keys();
+            keep(t);
         });
         let ms_3a = median_ms(3, || {
             let mut t = OcTree::new(0.01);
             t.enable_change_detection(true);
             t.insert_point_cloud(&tt_pc, Vec3A::new(0.0, 0.0, 0.8), 3.0, false, true);
             chg = t.num_changed_keys();
+            keep(t);
         });
         println!("STACK s3a_moveit_tabletop_changedet ms_1t={ms_3a_1t:.3} ms_8t={ms_3a:.3} changed={chg}");
 

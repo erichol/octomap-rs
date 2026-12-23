@@ -16,12 +16,22 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
 
 static double ms_since(Clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+}
+
+// Maps built inside a timed region are parked here and destroyed after the clock stops,
+// so timings measure the operation itself, not tree teardown (applied identically in Rust).
+static std::vector<std::shared_ptr<void>> g_keep;
+template <typename T>
+static T& keep(T* p) {
+    g_keep.emplace_back(p);
+    return *p;
 }
 
 template <typename Fn>
@@ -32,6 +42,7 @@ static double median_ms(int iters, Fn&& fn) {
         auto t0 = Clock::now();
         fn();
         t.push_back(ms_since(t0));
+        while (!g_keep.empty()) g_keep.pop_back();
     }
     std::sort(t.begin(), t.end());
     return t[t.size() / 2];
@@ -180,7 +191,7 @@ int main() {
         auto drone_scan = gen_office(15000);
         std::vector<octomap::point3d> traj(qs.begin(), qs.begin() + 10000);
         double ms_1d = median_ms(3, [&]() {
-            octomap::OcTree t(0.05);
+            auto& t = keep(new octomap::OcTree(0.05));
             t.insertPointCloud(drone_scan, octomap::point3d(0, 0, 0), 10.0, false, false);
             DynamicEDTOctomap ed(2.5f, &t, octomap::point3d(-4, -4, -1.0f), octomap::point3d(4, 4, 2.0f), false);
             ed.update();
@@ -211,13 +222,14 @@ int main() {
         auto amr_scan = gen_office(50000);
         size_t st_nodes = 0;
         double ms_2c = median_ms(3, [&]() {
-            octomap::OcTreeStamped st(0.05);
+            auto& st = keep(new octomap::OcTreeStamped(0.05));
             st.insertPointCloud(amr_scan, octomap::point3d(0, 0, 0), 10.0, false, false);
             // Force all nodes to timestamp 100 so degradeOutdatedNodes degrades every occupied voxel
             for (auto it = st.begin_leafs(), end = st.end_leafs(); it != end; ++it) {
                 it->setTimestamp(100);
             }
             st.degradeOutdatedNodes(10);
+            st.prune();  // octomap-rs prunes after decay; do the same so both end with identical maps
             st_nodes = st.size();
         });
         std::cout << "STACK s2c_amr_stamped_50k_decay ms=" << ms_2c << " nodes=" << st_nodes << "\n";
@@ -225,12 +237,13 @@ int main() {
         // 2D: Full AMR Tick (20k scan + decay + 2D Nav2 OccupancyGrid projection)
         auto tick_scan = gen_office(20000);
         double ms_2d = median_ms(3, [&]() {
-            octomap::OcTreeStamped st(0.05);
+            auto& st = keep(new octomap::OcTreeStamped(0.05));
             st.insertPointCloud(tick_scan, octomap::point3d(0, 0, 0), 10.0, false, false);
             for (auto it = st.begin_leafs(), end = st.end_leafs(); it != end; ++it) {
                 it->setTimestamp(100);
             }
             st.degradeOutdatedNodes(10);
+            st.prune();
             // Project 2D grid
             octomap::OcTreeKey min_k, max_k;
             st.coordToKeyChecked(octomap::point3d(-6, -6, 0.1f), min_k);
@@ -255,7 +268,7 @@ int main() {
         // 3A: 1cm tabletop insert (discretize=true) + change detection enabled
         size_t chg = 0;
         double ms_3a = median_ms(3, [&]() {
-            octomap::OcTree t(0.01);
+            auto& t = keep(new octomap::OcTree(0.01));
             t.enableChangeDetection(true);
             t.insertPointCloud(tt_pc, octomap::point3d(0.0f, 0.0f, 0.8f), 3.0, false, true);
             chg = t.numChangesDetected();

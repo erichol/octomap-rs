@@ -11,7 +11,7 @@ All notable changes to `octomap-rs` are documented in this file.
   - **100% byte-for-byte `.bt` & `.ot` parity** with upstream C++ OctoMap 1.10 (`OcTree`, `ColorOcTree`, `OcTreeStamped`) plus ROS 2 `octomap_msgs/msg/Octomap` binary/full payload codecs.
   - Hierarchical empty-space skipping + block-cached `cast_ray` and Rayon-parallel `cast_ray_batch` / `search_batch`.
   - Zero-allocation branchless LCA `iter_leaves_bbx` for MoveIt 2 / Nav2 local-window queries.
-  - Exact parallel 3D Euclidean Distance Field (`EsdfGrid`, unsigned & signed, smooth trilinear gradients — `21×–27×` faster than C++ `dynamicEDT3D`).
+  - Exact parallel 3D Euclidean Distance Field (`EsdfGrid`, unsigned & signed, smooth trilinear gradients — `17×–23×` faster than C++ `dynamicEDT3D` on 8 cores).
   - 2D projected `OccupancyGrid2D` (`nav_msgs/OccupancyGrid` compatible) and incremental change detection (`enable_change_detection`).
   - `OcTreeStamped` with sparse timestamp side-table and fast temporal ghost-obstacle decay (`degrade_outdated_nodes`).
 - **C++ / ROS 2 FFI (`octomap-cxx`):**

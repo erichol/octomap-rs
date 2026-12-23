@@ -58,12 +58,14 @@ foreach(t bench_mcap_cpp bench_stress bench_stacks)
     target_link_libraries(${t} PRIVATE octomap_ref)
 endforeach()
 
-# Optional: OctoMap vs Bonxai head-to-head (header-only Bonxai checkout).
+# Optional: OctoMap vs Bonxai head-to-head (needs a Bonxai checkout and Eigen 3).
 set(BONXAI_DIR "" CACHE PATH "Path to a Bonxai checkout (optional)")
 if(BONXAI_DIR)
+    find_package(Eigen3 REQUIRED NO_MODULE)
     add_executable(bench_vs_bonxai ${BENCH}/bench_vs_bonxai.cpp
         ${BONXAI_DIR}/bonxai_map/src/probabilistic_map.cpp)
     target_include_directories(bench_vs_bonxai PRIVATE
         ${BONXAI_DIR}/bonxai_core/include ${BONXAI_DIR}/bonxai_map/include)
+    target_link_libraries(bench_vs_bonxai PRIVATE Eigen3::Eigen)
     target_link_libraries(bench_vs_bonxai PRIVATE octomap_ref)
 endif()

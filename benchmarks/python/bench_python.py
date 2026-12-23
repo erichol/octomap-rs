@@ -13,8 +13,9 @@ def median_ms(iters, fn):
     times = []
     for _ in range(iters):
         t0 = time.perf_counter()
-        fn()
+        result = fn()  # keep maps alive: teardown is not part of the measured operation
         times.append((time.perf_counter() - t0) * 1000.0)
+        del result
     return statistics.median(times)
 
 
@@ -315,24 +316,28 @@ def _run_s1(pts, nodes):
     t = octomap_rs.OcTree(0.10)
     t.insert_point_cloud(pts, (0.0, 0.0, 0.0), 60.0)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s2(pts, nodes):
     t = octomap_rs.OcTree(0.01)
     t.insert_point_cloud(pts, (0.0, 0.0, 0.8), 3.0)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s2_color(pts, rgb, nodes):
     ct = octomap_rs.ColorOcTree(0.01)
     ct.insert_colored_point_cloud(pts, rgb, (0.0, 0.0, 0.8), 3.0)
     nodes[0] = len(ct)
+    return ct
 
 
 def _run_s3(pts, max_range, nodes):
     t = octomap_rs.OcTree(0.05)
     t.insert_point_cloud(pts, (0.0, 0.0, 0.0), max_range)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s4(frames, nodes):
@@ -340,12 +345,14 @@ def _run_s4(frames, nodes):
     for f in frames:
         t.insert_point_cloud(f, (0.0, 0.0, 0.0), -1.0)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s6(pts, nodes):
     t = octomap_rs.OcTree(0.10)
     t.insert_point_cloud(pts, (300.0, -250.0, 80.0), 60.0)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s7(t, dirs, hits_count):
@@ -392,6 +399,7 @@ def _run_s10(pts, nodes):
     t = octomap_rs.OcTree(0.01)
     t.insert_point_cloud(pts, (0.0, 0.0, 0.8), 3.0, False, True)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s11(frames, nodes):
@@ -399,12 +407,14 @@ def _run_s11(frames, nodes):
     for pts, orig in frames:
         t.insert_point_cloud(pts, orig, 20.0)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s12(pts, rgb, nodes):
     ct = octomap_rs.ColorOcTree(0.02)
     ct.insert_colored_point_cloud(pts, rgb, (0.0, 0.0, 0.0), 5.0)
     nodes[0] = len(ct)
+    return ct
 
 
 def _run_s13(t, dirs, hits_count):
@@ -416,6 +426,7 @@ def _run_s14(pts, nodes):
     t = octomap_rs.OcTree(0.02)
     t.insert_point_cloud(pts, (0.0, 0.0, 0.0), -1.0)
     nodes[0] = len(t)
+    return t
 
 
 def _run_s15(base, nodes):

@@ -1,183 +1,142 @@
 # Benchmarks & Verification
 
-> **Building the C++ baseline:** `verification/golden-master/CMakeLists.txt` compiles upstream OctoMap 1.10 (and `dynamicEDT3D`) from source with `-O3 -DNDEBUG` applied to the library *and* every runner, single-threaded (upstream's default `OCTOMAP_OMP=OFF`):
->
-> ```bash
-> git clone --depth 1 --branch v1.10.0 https://github.com/OctoMap/octomap /tmp/octomap-cpp
-> cmake -S verification/golden-master -B verification/golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp
-> cmake --build verification/golden-master/build -j
-> ```
+![Speedup vs C++ OctoMap 1.10](assets/speedup.svg)
 
-All benchmarks ran strictly sequentially on Apple Silicon (`arm64`), comparing upstream C++ (`-O3`) against Rust (`--release`) and Python (`octomap_rs` via PyO3 + zero-copy NumPy). We report **strict 1-core vs 1-core** alongside **8-core** so algorithmic/memory-layout gains and multi-core scaling are clearly separated.
+![Peak memory vs C++ OctoMap 1.10](assets/memory.svg)
 
-![octomap-rs vs C++ OctoMap 1.10 + dynamicEDT3D speedup overview](assets/benchmarks_overview.png)
+## Method
 
-![Peak Memory vs C++ OctoMap 1.10](assets/ram_overview.png)
-
----
-
-## 0. Public ETH Zurich RSL GrandTour Dataset (ANYmal D Quadruped, Real 10 Hz Livox Mid-360)
-
-Strictly sequential, isolated native processes (`bench_mcap_cpp` `-O3` vs `bench_mcap_rs` `--release`, [bench_mcap.py](../benchmarks/python/bench_mcap.py)) on public **ETH RSL GrandTour** mission `2024-10-01-11-29-55` (frames `1000..1200`: `200` scans × avg `10,321` undistorted 3D LiDAR points over an `18.7 m` walk, `max_range = 25 m`, native `10.0 Hz`, OS Peak RSS measured via `/usr/bin/time -l`):
-
-| Resolution & Engine | Mean / p95 Latency | Speedup | Sustained Rate | Dropped @ 10 Hz | Peak OS RAM | Final Nodes |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`5 cm`** — C++ OctoMap 1.10 (`-O3`, 1c) | `289.2` / `447.9 ms` | `1.0×` | `3.5 Hz` | `133/200` (**66.5%**) | `1,852.7 MiB` | `32,875,853` |
-| **`5 cm`** — **`octomap-rs` (1-core fair)** | **`52.1` / `67.7 ms`** | **5.5×** | **`19.2 Hz`** | **`0/200` (0.0%)** | **`713.1 MiB`** (**−62%**) | `32,875,848` |
-| **`5 cm`** — **`octomap-rs` (8-core)** | **`10.4` / `14.1 ms`** | **27.8×** | **`96.1 Hz`** | **`0/200` (0.0%)** | **`667.4 MiB`** (**−64%**) | `32,875,848` |
-| **`10 cm`** — C++ OctoMap 1.10 (`-O3`, 1c) | `68.5` / `105.1 ms` | `1.0×` | `14.6 Hz` | `15/200` (**7.5%**) | `212.9 MiB` | `6,151,329` |
-| **`10 cm`** — **`octomap-rs` (1-core fair)** | **`18.3` / `24.6 ms`** | **3.7×** | **`54.6 Hz`** | **`0/200` (0.0%)** | **`159.2 MiB`** (**−25%**) | `6,151,328` |
-| **`10 cm`** — **`octomap-rs` (8-core)** | **`3.9` / `5.4 ms`** | **17.5×** | **`255.6 Hz`** | **`0/200` (0.0%)** | **`145.7 MiB`** (**−32%**) | `6,151,328` |
+- **Machine:** Apple M1 Pro (8 cores: 6 performance + 2 efficiency), macOS 15.8, Apple clang 17, Rust 1.100. Idle machine, one process at a time, 5 s pause between runs.
+- **C++ baseline:** upstream OctoMap 1.10 and `dynamicEDT3D`, built from source by [`verification/golden-master/CMakeLists.txt`](../verification/golden-master/CMakeLists.txt) with `-O3 -DNDEBUG` on the library *and* every runner. It is single-threaded because upstream's OpenMP option (`OCTOMAP_OMP`) is off by default.
+- **Same work on both sides:** both sides get identical inputs and parameters, and the final maps match. Every insertion scenario below ends with the same node count in C++ and Rust (on the GrandTour scans the maps are identical node for node). `-ffp-contract=off` keeps C++ from fusing multiply-adds, which Rust never does. Without it, large scans drift by a few voxels.
+- **What is timed:** only the operation itself. Building inputs and tearing down maps afterwards happen outside the clock, in every language.
+- **1 core vs 8 cores:** "1 core" pins `octomap-rs` to one thread, the same as C++, so this column shows the gain from data layout and algorithms alone. "8 cores" adds parallelism and is compared against single-threaded C++.
+- Synthetic scenes report the median of 3–5 runs. Streaming benchmarks report per-frame mean and p95.
 
 ---
 
-## 1. Real Freiburg Laser Data (`scan.dat`): OctoMap 1.10 vs Bonxai (2023) vs `octomap-rs`
+## 1. Real LiDAR: ETH Zurich RSL GrandTour (ANYmal D, Livox Mid-360)
 
-Head-to-head on the official **real Freiburg `scan.dat` (`88,206` 3D laser points)** and stress scenes ([bench_vs_bonxai.cpp](../benchmarks/cpp/bench_vs_bonxai.cpp), [bench_vs_bonxai.rs](../benchmarks/rust/bench_vs_bonxai.rs)). Because Bonxai always deduplicates endpoints before raycasting, `discretize=true` is the exact apples-to-apples mode against Bonxai's `RayMode::Exact`:
+Mission `2024-10-01-11-29-55`, frames `1000..1200` (200 scans at 10 Hz, about 10,321 points each, an 18.7 m walk), `max_range = 25 m`. Each engine runs in a separate process, and peak RAM is the OS peak RSS from `/usr/bin/time -l`. "Dropped" simulates a ROS 2 `BestEffort` subscriber with `queue_size=1`: a scan arriving while the mapper is busy is lost.
 
-| Dataset / Scene | C++ OctoMap 1.10 (1c) | C++ Bonxai 2023 (1c, Exact) | **Rust `octomap-rs` (1c — Fair)** | **Rust `octomap-rs` (8c)** | Steady RAM (Octo / Bonxai / Rust) |
+| Resolution | Engine | Mean / p95 per scan | Speedup | Dropped @ 10 Hz | Peak RAM | Nodes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| 5 cm | C++ OctoMap 1.10 | 287.7 / 456.0 ms | 1.0× | 132/200 (66%) | 2,304 MiB | 32,875,848 |
+| 5 cm | **octomap-rs, 1 core** | **51.3 / 66.9 ms** | **5.6×** | **0/200** | **676 MiB** (−71%) | 32,875,848 |
+| 5 cm | **octomap-rs, 8 cores** | **10.4 / 14.0 ms** | **27.6×** | **0/200** | **672 MiB** (−71%) | 32,875,848 |
+| 10 cm | C++ OctoMap 1.10 | 67.1 / 103.4 ms | 1.0× | 11/200 (5.5%) | 202 MiB | 6,151,328 |
+| 10 cm | **octomap-rs, 1 core** | **18.2 / 24.0 ms** | **3.7×** | **0/200** | **157 MiB** (−22%) | 6,151,328 |
+| 10 cm | **octomap-rs, 8 cores** | **3.9 / 5.3 ms** | **17.1×** | **0/200** | **146 MiB** (−28%) | 6,151,328 |
+
+## 2. Freiburg `scan.dat` and Bonxai
+
+Freiburg `scan.dat` is the 88,206-point laser scan that ships with OctoMap; the other three are synthetic scenes. Bonxai always merges duplicate endpoints before ray casting, so OctoMap and `octomap-rs` run with `discretize=true` here, which does the same.
+
+| Scene | C++ OctoMap (1c) | Bonxai (1c) | **octomap-rs (1c)** | **octomap-rs (8c)** | Map memory, Octo / Bonxai / rs |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Real Freiburg `scan.dat`** (`88,206` pts @ `5cm`) | `3,319.3 ms` | `109.0 ms` | **`343.6 ms`** *(9.7× vs Octo)* | **`84.4 ms`** *(39.3× vs Octo)* | `99.7` / `39.2` / `47.4 MiB` |
-| **Real Freiburg `scan.dat`** (`88,206` pts @ `2cm`) | `20,039.9 ms` | `578.4 ms` | **`1,380.8 ms`** *(14.5× vs Octo)* | **`334.1 ms`** *(60.0× vs Octo)* | `790.2` / `489.5` / **`448.0 MiB`** |
-| **Outdoor 131k LiDAR** (`10cm`, `60m`) | `13,099.9 ms` | `451.6 ms` | **`1,297.1 ms`** *(10.1× vs Octo)* | **`306.8 ms`** *(42.7× vs Octo)* | `581.8` / `234.2` / `315.0 MiB` |
-| **Cluttered Office 80k** (`5cm`) | `3,193.5 ms` | `106.2 ms` | **`335.7 ms`** *(9.5× vs Octo)* | **`83.4 ms`** *(38.3× vs Octo)* | `121.1` / `51.2` / `60.3 MiB` |
-| **Tabletop 1cm** (`100k` pts, `1cm`) | `221.1 ms` | `23.7 ms` | **`75.5 ms`** *(2.9× vs Octo)* | **`28.2 ms`** *(7.8× vs Octo)* | `2.30` / `2.37` / **`0.97 MiB`** |
+| Freiburg scan, 5 cm | 2,398 ms | 98 ms | **321 ms** | **66 ms** | 99.7 / 39.2 / 47.4 MiB |
+| Freiburg scan, 2 cm | 15,035 ms | 391 ms | **1,276 ms** | **282 ms** | 790 / 489 / 448 MiB |
+| Outdoor 131k rays, 10 cm | 10,126 ms | 355 ms | **1,206 ms** | **239 ms** | 582 / 234 / 315 MiB |
+| Office 80k rays, 5 cm | 2,125 ms | 93 ms | **314 ms** | **65 ms** | 121 / 51 / 60 MiB |
+| Tabletop 100k, 1 cm | 182 ms | 21 ms | **70 ms** | **19 ms** | 2.30 / 2.37 / 0.97 MiB |
 
-> **Honest trade-off vs. Bonxai:** Bonxai is a flat 3-level VDB voxel grid (single-threaded, no internal octree hierarchy, no pruning, no `.bt`/`.ot`, no ESDF), which makes it ~2.4×–3.2× faster on 1 core for raw insertion. `octomap-rs` maintains a **full lossless pruned octree** (100% OctoMap-compatible, using *less* RAM on prunable maps like `freiburg_2cm` and `tabletop_1cm`) and **beats Bonxai across 8 cores** (`84 ms` vs `109 ms`, `334 ms` vs `578 ms`) while shipping built-in ESDF, 2D grids, and Python/ROS 2 bindings.
+Map memory is what each library reports for its own data structure, not OS RSS.
 
----
+**Bonxai is faster on one core.** It is a flat VDB-style voxel grid with no octree hierarchy, no pruning, no `.bt`/`.ot` files and no ESDF, and that makes it 3–4× faster than `octomap-rs` on a single core for raw insertion. `octomap-rs` keeps a full, pruned, OctoMap-compatible octree. With all 8 cores it inserts faster than single-threaded Bonxai in all five scenes.
 
-## 2. Full-Stack Robotics Benchmarks (vs. C++ `OctoMap 1.10` + `dynamicEDT3D` + `OcTreeStamped`)
+## 3. Robotics workloads (vs OctoMap + `dynamicEDT3D` + `OcTreeStamped`)
 
-End-to-end benchmarks across all 4 major robotics stacks ([bench_stacks.cpp](../benchmarks/cpp/bench_stacks.cpp), [bench_stacks.rs](../benchmarks/rust/bench_stacks.rs), [bench_stacks_py.py](../benchmarks/python/bench_stacks_py.py)):
+| Workload | C++ (1c) | **octomap-rs (1c)** | **octomap-rs (8c)** |
+| :--- | :---: | :---: | :---: |
+| UAV: 3D ESDF `10×10×4 m` on `geb079.bt` (810k voxels) | 116.8 ms | **15.3 ms** (7.6×) | **5.7 ms** (20.5×) |
+| UAV: 3D ESDF `12×12×4 m` @ 5 cm (4.7M voxels) | 837.1 ms | **95.7 ms** (8.7×) | **47.7 ms** (17.5×) |
+| UAV: full tick (15k scan + ESDF + 10k gradient queries) | 648.6 ms | **93.7 ms** (6.9×) | **29.2 ms** (22.2×) |
+| Nav2: 2D grid from `geb079.bt` | 3.0 ms | 3.2 ms (0.9×) | — |
+| Nav2: 2D grid from 3.7M-node office | 23.8 ms | **12.3 ms** (1.9×) | — |
+| AMR: `OcTreeStamped` 50k rays + decay + prune | 1,752.5 ms | **192.1 ms** (9.1×) | **42.5 ms** (41.2×) |
+| AMR: full tick (20k stamped + decay + 2D grid) | 985.8 ms | **104.0 ms** (9.5×) | **29.8 ms** (33.0×) |
+| MoveIt: tabletop 1 cm + change detection (100k) | 196.5 ms | **83.5 ms** (2.4×) | **38.1 ms** (5.2×) |
+| MoveIt: tabletop ESDF (1.2M voxels) + 50k queries | 118.6 ms | **8.5 ms** (14.0×) | **5.1 ms** (23.4×) |
+| RL: 64 agents × 2,048 rays on `geb079.bt` | 179.6 ms | **85.2 ms** (2.1×) | **13.7 ms** (13.1×) |
 
-| Robotics Stack & Workload | C++ 1c (`OctoMap` + `dynamicEDT3D`) | **Rust 1c *(Fair 1c)*** | **Rust 8c** | Python `octomap_rs` (8c) |
-| :--- | :---: | :---: | :---: | :---: |
-| **UAV: 3D ESDF `10×10×4m` @ `8cm`** (`geb079.bt`, `810k` vox) | `133.17 ms` | **`16.71 ms`** (**8.0×**) | **`6.40 ms`** (**20.8×**) | `5.95 ms` (**22.4×**) |
-| **UAV: High-Res 3D ESDF `12×12×4m` @ `5cm`** (`4.70M` vox) | `1,161.97 ms` | **`106.84 ms`** (**10.9×**) | **`53.42 ms`** (**21.8×**) | `53.78 ms` (**21.6×**) |
-| **UAV: Full Drone Tick** (`15k` scan + `8×8×3m` ESDF + `10k` grads) | `897.44 ms` (`1.1 Hz`) | **`102.97 ms`** (**8.7×**) | **`34.91 ms`** (**28.6 Hz**, **25.7×**) | `33.73 ms` (**29.6 Hz**) |
-| **Nav2/AMR: 2D `OccupancyGrid`** (`3.7M`-node office) | `32.09 ms` | **`18.57 ms`** (**1.7×**) | — | `18.30 ms` (**1.75×**) |
-| **Nav2/AMR: `OcTreeStamped` `50k` + Temporal Decay** | `2,189.22 ms` | **`205.36 ms`** (**10.7×**) | **`48.64 ms`** (**45.0×**) | `44.33 ms` (**49.4×**) |
-| **Nav2/AMR: Full AMR Tick** (`20k` stamped + decay + 2D grid) | `1,271.24 ms` (`0.8 Hz`) | **`118.43 ms`** (**10.7×**) | **`37.58 ms`** (**26.6 Hz**, **33.8×**) | — |
-| **MoveIt 2: Tabletop `1cm` + Change Detection** (`100k` pts) | `226.75 ms` | **`88.96 ms`** (**2.6×**) | **`41.18 ms`** (**5.5×**) | `40.00 ms` (**5.7×**) |
-| **MoveIt 2: Tabletop `1cm` ESDF (`1.2M` vox) + `50k` Arm Queries** | `161.83 ms` | **`9.32 ms`** (**17.4×**) | **`9.55 ms`** (`10.78 ms` signed) | `5.86 ms` (`8.79 ms` signed) |
-| **RL/Sim: 64-Agent Synthetic LiDAR (`131k` rays, `geb079.bt`)** | `197.97 ms` (`5.1 Hz`) | **`88.41 ms`** (**2.2×**) | **`15.02 ms`** (**66.6 Hz**, **13.2×**) | `13.93 ms` (**71.8 Hz**) |
+OctoMap has no 2D-grid API, so the C++ side uses the usual hand-written leaf projection, as in `octomap_server`.
 
----
+## 4. Stress suite (16 scenarios)
 
-## 3. 15-Scenario Stress Benchmark Suite (C++ vs Rust vs Python)
+| Scenario | C++ (1c) | **octomap-rs (1c)** | **octomap-rs (8c)** |
+| :--- | :---: | :---: | :---: |
+| S1 outdoor 131k rays, 10 cm, 60 m (16.6M nodes) | 10,316.6 ms | **1,250.9 ms** (8.2×) | **240.9 ms** (42.8×) |
+| S2 tabletop 1 cm, 100k points | 540.5 ms | **446.5 ms** (1.2×) | **82.0 ms** (6.6×) |
+| S2b tabletop 1 cm, `ColorOcTree` | 477.0 ms | **452.6 ms** (1.1×) | **90.5 ms** (5.3×) |
+| S3 cluttered office 80k, 5 cm (3.7M nodes) | 2,180.5 ms | **338.6 ms** (6.4×) | **65.3 ms** (33.4×) |
+| S4 dynamic obstacles, 20 × 15k rays | 5,425.0 ms | **1,223.1 ms** (4.4×) | **269.9 ms** (20.1×) |
+| S5 `max_range = 4 m` on 80k rays | 662.8 ms | **189.6 ms** (3.5×) | **59.7 ms** (11.1×) |
+| S6 coordinates at ±400 m (23.1M nodes) | 15,544.8 ms | **938.8 ms** (16.6×) | **213.2 ms** (72.9×) |
+| S7 `castRay` × 100k on `geb079.bt` | 139.9 ms | **65.8 ms** (2.1×) | **11.5 ms** (12.2×) |
+| S8 200 bounding-box leaf queries ¹ | 14.2 ms | **10.7 ms** (1.3×) | **1.9 ms** (7.4×) |
+| S9 `search` × 200k | 3.4 ms | **2.0 ms** (1.7×) | **0.6 ms** (5.7×) |
+| S10 tabletop 1 cm, `discretize=true` | 235.2 ms | **99.0 ms** (2.4×) | **23.2 ms** (10.1×) |
+| S11 drone tunnel, 30 poses × 10k rays | 3,208.5 ms | **641.8 ms** (5.0×) | **160.1 ms** (20.0×) |
+| S12 VGA RGB-D `ColorOcTree` (307k points) | 1,795.8 ms | **1,143.5 ms** (1.6×) | **200.5 ms** (9.0×) |
+| S13 `castRay` × 25k on the 16.6M-node map | 451.5 ms | **154.5 ms** (2.9×) | **25.6 ms** (17.6×) |
+| S14 100k points into a 0.5 m cube | 77.3 ms | **73.2 ms** (1.1×) | **14.7 ms** (5.3×) |
+| S15 expand + prune + write/read `.ot`/`.bt` (3.7M nodes) | 726.5 ms | — | **236.3 ms** (3.1×) |
 
-Run sequentially across [bench_stress.cpp](../benchmarks/cpp/bench_stress.cpp), [bench_stress.rs](../benchmarks/rust/bench_stress.rs), and [bench_python.py](../benchmarks/python/bench_python.py):
+¹ Upstream `leaf_bbx_iterator` also yields coarse leaves that lie entirely outside the box. Its range test is off by one key at depths below 16, so C++ visits 1–3% more leaves here. `octomap-rs` returns only leaves that touch the box.
 
-| Stress Scenario | C++ OctoMap 1.10 (1c) | Rust (1c) | Rust (8c) | Python `octomap_rs` (8c) |
-| :--- | :---: | :---: | :---: | :---: |
-| **S1: Outdoor 131k LiDAR** (`0.10m`, `60m`, `16.6M` nodes) | `12,859.97 ms` | `1,339.45 ms` (**9.6×**) | `309.22 ms` (**41.6×**) | `302.66 ms` (**42.5×**) |
-| **S2a: 1cm Tabletop** (`100k` pts, `discretize=false`) | `603.23 ms` | `459.65 ms` (**1.3×**) | `90.42 ms` (**6.7×**) | `92.87 ms` (**6.5×**) |
-| **S2b: 1cm Tabletop `ColorOcTree`** (`100k` RGB-D) | `540.44 ms` | `468.37 ms` (**1.2×**) | `107.01 ms` (**5.1×**) | `99.17 ms` (**5.5×**) |
-| **S3: Cluttered Multi-Room Office** (`80k`, `0.05m`, `3.7M` nodes) | `2,917.15 ms` | `360.30 ms` (**8.1×**) | `87.03 ms` (**33.5×**) | `77.08 ms` (**37.8×**) |
-| **S4: Dynamic Obstacles** (`20×15k = 300k` rays) | `7,745.13 ms` | `1,277.85 ms` (**6.1×**) | `319.73 ms` (**24.2×**) | `302.91 ms` (**25.6×**) |
-| **S5: Short `max_range` Cutoff** (`4m` on `80k` rays) | `756.19 ms` | `192.36 ms` (**3.9×**) | `50.19 ms` (**15.1×**) | `41.44 ms` (**18.2×**) |
-| **S6: Extreme Coords `±400m`** (`40k`, `0.10m`, `23.1M` nodes) | `21,395.09 ms` | `1,042.26 ms` (**20.5×**) | `284.57 ms` (**75.2×**) | `271.65 ms` (**78.8×**) |
-| **S7: RL `castRay` `100k` rays** (`geb079.bt`, `95,668` hits) | `149.40 ms` | `68.43 ms` (**2.2×**) | `10.45 ms` (**14.3×**) | `10.75 ms` (**13.9×**) |
-| **S8: MoveIt 200 BBX Windows** (`geb079.bt`) | `15.31 ms` | `13.38 ms` (**1.14×**) | `2.14 ms` (**7.2×**) | `1.96 ms` count (**7.8×**) / `8.46 ms` vox |
-| **S9: `search` `200k` queries** (`geb079.bt`) | `3.48 ms` | `2.09 ms` (**1.7×**) | `0.59 ms` (**5.9×**) | `0.53 ms` into (**6.5×**) / `0.60 ms` 1-arr |
-| **S10: 1cm Tabletop `discretize=true`** (`100k` pts) | `271.54 ms` | `103.55 ms` (**2.6×**) | `32.40 ms` (**8.4×**) | `29.90 ms` (**9.1×**) |
-| **S11: 30-Pose 3D Drone SLAM Tunnel** (`300k` rays, `3.4M` nodes) | `4,035.10 ms` | `700.44 ms` (**5.8×**) | `205.49 ms` (**19.6×**) | `178.48 ms` (**22.6×**) |
-| **S12: Full VGA `640×480` RGB-D `ColorOcTree`** (`307.2k` pts) | `2,163.47 ms` | `1,175.46 ms` (**1.8×**) | `220.79 ms` (**9.8×**) | `218.30 ms` (**9.9×**) |
-| **S13: Outdoor `16.6M`-Node Map `castRay`** (`25k` rays, `60m`) | `513.56 ms` | `177.63 ms` (**2.9×**) | `28.56 ms` (**18.0×**) | `29.85 ms` (**17.2×**) |
-| **S14: Adversarial Single-Cluster Hotspot** (`100k` → `0.5m` cube) | `81.09 ms` | `75.34 ms` (**1.1×**) | `18.72 ms` (**4.3×**) | `12.33 ms` (**6.6×**) |
-| **S15: 3.7M-Node Persistence & Maint. Pipeline** (`expand+prune+.ot+.bt`) | `933.57 ms` | — | `292.34 ms` (**3.2×**) | `299.59 ms` (**3.1×**) |
+The Python bindings call the same engine and run within a few percent of the 8-core Rust column; see `benchmarks/python/bench_python.py`.
 
----
+## 5. Fixed-rate sensor replay (Freiburg building 079, 5 cm)
 
-## 4. Isolated Peak OS RSS (`/usr/bin/time -l`) & Steady-State RAM
+Simulated 32-beam and 64-beam LiDAR scans played back on a fixed 10 Hz or 20 Hz clock. Both engines insert every scan, and "dropped" counts the scans a single-slot (`BestEffort`, `queue_size=1`) subscriber would miss.
 
-| Workload (Clean Isolated Process) | C++ Peak RSS (Steady) | `octomap-rs` 1c Peak RSS (Steady) | `octomap-rs` 8c Peak RSS | Peak RSS Delta |
-| :--- | :---: | :---: | :---: | :---: |
-| **100k-ray scan** (`1.72M` nodes) | 254.8 MiB (44.4 MiB) | **137.9 MiB** (**36.9 MiB**) | 226.7 MiB | **−45.9%** (1c) / **−11.0%** (8c) |
-| **10×20k SLAM** (`3.44M` nodes) | 461.6 MiB (82.0 MiB) | **154.5 MiB** (**35.8 MiB**) | **150.2 MiB** | **−66.5%** (1c) / **−67.5%** (8c) |
-| **50k RGB-D `ColorOcTree`** (`1.92M` nodes) | 220.6 MiB (53.8 MiB) | — | **130.8 MiB** (**37.1 MiB**) | **−40.7%** |
-| **Loaded `geb079.bt`** (`532k` nodes) | 16.3 MiB (14.5 MiB) | **13.8 MiB** (**8.8 MiB**) | — | **−15.0%** (**−39.4%** steady) |
-
----
-
-## 5. Real-Sensor-Rate Replay (`10 Hz` & `20 Hz` — Frame-Drop Benchmark)
-
-Replaying 32-beam (`32k` rays/scan) and 64-beam (`65k` rays/scan) LiDAR trajectories inside real **Freiburg Building 079** (`geb079.bt` @ `5cm`) on a fixed sensor clock with ROS 2 `BestEffort` (`queue_size=1`) drop-stale-scan semantics ([replay_sensor_rate.py](../benchmarks/python/replay_sensor_rate.py) — also supports real Freiburg `.graph` and KITTI `.bin` + `poses.txt` sequences):
-
-| LiDAR Stream (`5cm`, Freiburg 079) | Engine | Mean / p95 Latency | Sustained Rate | Dropped @ **10 Hz** (`100ms`) | Dropped @ **20 Hz** (`50ms`) |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **32-beam** (`50×31.6k` hits) | C++ OctoMap 1.10 (1c) | `135.2` / `182.5 ms` | `7.4 Hz` | `25/50` (**50.0%**) | `34/50` (**68.0%**) |
-| **32-beam** (`50×31.6k` hits) | **`octomap-rs` (1-core fair)** | **`45.6` / `48.1 ms`** | **`21.9 Hz`** | **`0/50` (0.0%)** | **`0/50` (0.0%)** |
-| **32-beam** (`50×31.6k` hits) | **`octomap-rs` (8-core)** | **`8.4` / `9.2 ms`** | **`119.0 Hz`** | **`0/50` (0.0%)** | **`0/50` (0.0%)** |
-| **64-beam** (`30×63.1k` hits) | C++ OctoMap 1.10 (1c) | `236.2` / `323.2 ms` | `4.2 Hz` | `19/30` (**63.3%**) | `24/30` (**80.0%**) |
-| **64-beam** (`30×63.1k` hits) | **`octomap-rs` (1-core fair)** | **`85.4` / `90.1 ms`** | **`11.7 Hz`** | **`0/30` (0.0%)** | `15/30` (50.0%) |
-| **64-beam** (`30×63.1k` hits) | **`octomap-rs` (8-core)** | **`15.2` / `16.8 ms`** | **`65.9 Hz`** | **`0/30` (0.0%)** | **`0/30` (0.0%)** |
+| Stream | Engine | Mean / p95 | Dropped @ 10 Hz | Dropped @ 20 Hz |
+| :--- | :--- | :---: | :---: | :---: |
+| 32-beam (50 × 31.6k points) | C++ OctoMap 1.10 | 108.7 / 153.8 ms | 16/50 | 31/50 |
+| 32-beam | **octomap-rs, 1 core** | **43.3 / 45.8 ms** | **0/50** | **0/50** |
+| 32-beam | **octomap-rs, 8 cores** | **8.0 / 8.6 ms** | **0/50** | **0/50** |
+| 64-beam (30 × 63.1k points) | C++ OctoMap 1.10 | 189.9 / 255.9 ms | 16/30 | 23/30 |
+| 64-beam | **octomap-rs, 1 core** | **82.7 / 87.2 ms** | **0/30** | 15/30 |
+| 64-beam | **octomap-rs, 8 cores** | **14.6 / 15.3 ms** | **0/30** | **0/30** |
 
 ---
 
-## 6. Architecture Highlights
+## Verification
 
-| Subsystem | Legacy C++ OctoMap (`1.10`) | `octomap-rs` Engine | Advantage |
-| :--- | :--- | :--- | :--- |
-| **Spatial Addressing** | `OcTreeKey` (`uint16_t[3]`) + 16 heap pointer hops | Depth-tagged 64-bit Morton code (`MortonKey(u64)`) | O(1) parent (`>> 3`) & child (`<< 3 \| i`), zero pointer chasing |
-| **Voxel Storage** | Scattered `OcTreeNode* children[8]` heap nodes | 36-byte `OctetBlock` (`[f32; 8]` + masks, `4.5 B/child`) across **64 depth-11 shards** | 8× fewer hash entries; 1 lookup inspects all 8 siblings; 40%–67% lower Peak RSS |
-| **Raycasting & Insertion** | Sequential or lock-contended insertion | Zero-scatter chunk-partitioned dilated-Morton DDA + **32 KB L1 dedup filter** → O(N) LSD radix sort → **64-shard lock-free parallel Phase 2** | Drops 80%–95% of duplicate ray voxels in L1d; lock-free across all cores |
-| **Queries, ESDF & Maintenance** | Top-down pointer walk + separate `dynamicEDT3D` | Empty-space skipping `cast_ray`, zero-alloc branchless LCA `BbxLeafIter`, parallel Felzenszwalb–Huttenlocher **3D ESDF**, 2D `OccupancyGrid`, `OcTreeStamped` | `21×–27×` faster ESDF, `49×` faster temporal decay, `14×–18×` faster parallel raycasting |
-| **Serialization & Hardening** | Custom C++ stream readers/writers | Single-lookup `OctetBlock` `.bt` & `.ot` + `to_ros_msg_binary/full` with OOM-DoS header guards | 100% drop-in compatibility with `octovis`, ROS 2, and MoveIt 2 |
+- **Golden master** ([`golden_master.rs`](../verification/tests/golden_master.rs)): `.bt`/`.ot` files, keys and ray traces are compared byte for byte against C++ OctoMap 1.10 in CI.
+- **Differential fuzzing** ([`diff_fuzz.rs`](../verification/diff_fuzz.rs)): random command streams (inserts, updates, deletes, prune and expand, bounding-box limits, clamping changes, `search`, `castRay`) run on both implementations. Every episode must produce byte-identical `.ot` and `.bt` files.
+- **Exhaustive checks** ([`proofs.rs`](../crates/octomap-core/src/proofs.rs)): every 16-bit axis value is checked for the Morton encode/decode and DDA stepping, plus shard disjointness and the storage invariants. Optional [Kani](https://github.com/model-checking/kani) harnesses are included.
+- **Hardening:** `#![forbid(unsafe_code)]`, size guards on untrusted `.bt`/`.ot` headers, NaN/Inf inputs, a soak fuzzer, and the C++ wrapper tested under ASan and UBSan.
 
----
-
-## 7. Formal Proofs, Differential Fuzzing & Reproducing Benchmarks
-
-### Verification & Correctness Proofs
-- **Live Stateful Differential Fuzzing vs C++ OctoMap 1.10** ([diff_fuzz.rs](../verification/diff_fuzz.rs), [diff_fuzz_cpp.cpp](../verification/golden-master/diff_fuzz_cpp.cpp)):
-  - Verified **5,000 / 5,000** randomized stateful episodes (**183,850** random ops mixing single-threaded & 64-shard Rayon parallel `insertPointCloud`, `insertRay`, `updateNode`, `setNodeValue`, `deleteNode`, `prune`, `expand`, `updateInnerOccupancy`, `toMaxLikelihood`, `setProb*`, `useBBXLimit`, `clear`), **200,000** `search()` queries, **100,000** `castRay()` queries, and **5,000 / 5,000 byte-for-byte identical `.ot` & `.bt` files** (`0` mismatches).
-- **Exhaustive Algebraic & Structural Invariant Proofs** ([proofs.rs](../crates/octomap-core/src/proofs.rs)):
-  - Complete **$2^{48}$ Morton bijectivity proof** (exhaustive `2^16` per-axis check + disjoint bit-lane partition theorem).
-  - Complete **$2^{48}$ dilated-Morton DDA stepping proof** (`step_dilated` exact for all `65,536` values × 3 axes × `±1`).
-  - **64-shard disjointness proof** (proving zero cross-shard aliasing across all depth `11..=16` descendants).
-  - Exhaustive **256-mask `OctetBlock` invariants** + 500-step **`MortonStorage` structural invariant state machine** (verifying all 7 internal invariants after every step).
-  - Ready-to-run AWS **Kani** SMT formal verification harnesses (`#[cfg(kani)]`, `cargo kani -p octomap-core`).
+## Reproducing
 
 ```bash
-# Rust tests (45 tests: unit, 6 exhaustive proofs, 7 C++ Golden Master parity, 6 hardening, doc-test)
+# C++ reference build (OctoMap 1.10 + dynamicEDT3D; add -DBONXAI_DIR=... for the Bonxai runner)
+git clone --depth 1 --branch v1.10.0 https://github.com/OctoMap/octomap /tmp/octomap-cpp
+cmake -S verification/golden-master -B verification/golden-master/build -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp
+cmake --build verification/golden-master/build -j
+
+# Correctness
 cargo test --workspace --release
-cargo clippy --workspace --all-targets -- -D warnings
-cargo check -p octomap-core --no-default-features
+cargo run --release --example diff_fuzz -- 1000
 
-# Live stateful C++ OctoMap 1.10 vs Rust differential fuzzer (5,000 episodes)
-cargo run --release --example diff_fuzz -- 5000
+# Stress suite and robotics workloads (run from the repo root)
+verification/golden-master/build/bench_stress && cargo run --release --example bench_stress
+verification/golden-master/build/bench_stacks && cargo run --release --example bench_stacks
 
-# Optional SMT formal verification with AWS Kani
-cargo kani -p octomap-core
+# Freiburg / Bonxai (expects the OctoMap scan at /tmp/freiburg_scan.dat)
+bzcat /tmp/octomap-cpp/octomap/share/data/scan.dat.bz2 > /tmp/freiburg_scan.dat
+verification/golden-master/build/bench_vs_bonxai && cargo run --release --example bench_vs_bonxai
 
-# Python edge-case & thread-safety suite (9 tests)
-python3 -m unittest -v crates/octomap-py/tests/test_octomap_py.py
-
-# Release-mode randomized soak fuzzer (200k DDA rays + 50k codec mutations + 500 tree lifecycles)
-cargo run --release --example soak_fuzz
-
-# C++17 ASan + UBSan consumer & drop-in compatibility test
-cargo build --release -p octomap-cxx
-c++ -O2 -g -std=c++17 -fsanitize=address,undefined -Icrates/octomap-cxx/include \
-  crates/octomap-cxx/tests/cpp_consumer_test.cpp target/release/liboctomap_cxx.a -o /tmp/cpp_asan && /tmp/cpp_asan
-
-# Run Rust benchmarks (full-stack & 15-scenario stress suite)
-cargo run --release --example bench_stacks
-cargo run --release --example bench_stress
-
-# Real-sensor-rate LiDAR replay benchmark (10 Hz & 20 Hz frame-drop rate)
+# Python bindings
+pip install maturin numpy && (cd crates/octomap-py && maturin develop --release)
 python3 benchmarks/python/replay_sensor_rate.py --geb079 --frames 50 --rays 32768 --res 0.05 --hz 10 20
-python3 benchmarks/python/replay_sensor_rate.py --graph path/to/scans.graph --res 0.05 --hz 10 20
-python3 benchmarks/python/replay_sensor_rate.py --kitti path/to/kitti/sequences/00 --frames 50 --res 0.10 --hz 10
 
-# Public ETH ASL / RSL / Newer College / ROS 2 .mcap & .pcd benchmark (isolated latency + Peak OS RSS)
-bash benchmarks/scripts/setup_mcap_bench.sh
-python3 benchmarks/python/bench_mcap.py --mcap /path/to/sequence.mcap --res 0.05 --max-range 30.0 --frames 200
-python3 benchmarks/python/bench_mcap.py --pcd-dir /path/to/scans --poses /path/to/gt_poses.csv --res 0.05 --frames 200
+# GrandTour (download dlio_map_odometry.tar + livox_points_undistorted_filtered.tar of mission
+# 2024-10-01-11-29-55 from huggingface.co/datasets/leggedrobotics/grand_tour_dataset and untar them)
+cargo build --release --example bench_mcap_rs
+python3 benchmarks/python/bench_mcap.py --grandtour-dir path/to/mission --start-frame 1000 --frames 200 --res 0.05 --max-range 25
 
-# Interactive 3D side-by-side Rerun.io demo
-python3 benchmarks/python/rerun_side_by_side_demo.py --frames 45 --points 20000 --res 0.08 --save demo_side_by_side.rrd
-rerun demo_side_by_side.rrd
+# Charts
+python3 benchmarks/python/make_charts.py
 ```

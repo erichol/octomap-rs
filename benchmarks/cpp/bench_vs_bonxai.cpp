@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -23,6 +24,15 @@ static double ms_since(Clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
 
+// Maps built inside a timed region are parked here and destroyed after the clock stops,
+// so timings measure the operation itself, not tree teardown (applied identically in Rust).
+static std::vector<std::shared_ptr<void>> g_keep;
+template <typename T>
+static T& keep(T* p) {
+    g_keep.emplace_back(p);
+    return *p;
+}
+
 template <typename Fn>
 static double median_ms(int iters, Fn&& fn) {
     std::vector<double> t;
@@ -31,6 +41,7 @@ static double median_ms(int iters, Fn&& fn) {
         auto t0 = Clock::now();
         fn();
         t.push_back(ms_since(t0));
+        while (!g_keep.empty()) g_keep.pop_back();
     }
     std::sort(t.begin(), t.end());
     return t[t.size() / 2];
@@ -136,22 +147,22 @@ static void bench_dataset(
     double b_max = (max_range > 0.0) ? max_range : 1e6;
 
     double octo_d_false = median_ms(3, [&]() {
-        octomap::OcTree t(res);
+        auto& t = keep(new octomap::OcTree(res));
         t.insertPointCloud(opc, o_orig, max_range, false, false);
     });
     double octo_d_true = median_ms(3, [&]() {
-        octomap::OcTree t(res);
+        auto& t = keep(new octomap::OcTree(res));
         t.insertPointCloud(opc, o_orig, max_range, false, true);
     });
     double bonxai_exact = median_ms(3, [&]() {
-        Bonxai::ProbabilisticMap bm(res);
+        auto& bm = keep(new Bonxai::ProbabilisticMap(res));
         auto opts = bm.options();
         opts.ray_mode = Bonxai::ProbabilisticMap::Options::RayMode::Exact;
         bm.setOptions(opts);
         bm.insertPointCloud(bpc, b_orig, b_max);
     });
     double bonxai_approx = median_ms(3, [&]() {
-        Bonxai::ProbabilisticMap bm(res);
+        auto& bm = keep(new Bonxai::ProbabilisticMap(res));
         auto opts = bm.options();
         opts.ray_mode = Bonxai::ProbabilisticMap::Options::RayMode::Approximate;
         bm.setOptions(opts);
