@@ -54,9 +54,11 @@ tree.write_bt("map.bt")                                          # opens in octo
 | `search_batch(points)` | Many points at once (parallel). Python returns `(log_odds, known, occupied)` arrays | loop over `search` |
 | `search_batch_into(points, out)` | Same, writing into a preallocated array (no allocation) | — |
 | `cast_ray(origin, direction, ignore_unknown=False, max_range=-1)` | First occupied voxel along a ray, or `None` | `castRay(origin, dir, end, ignoreUnknown, maxRange)` |
+| — / `cast_ray_detailed(origin, direction, max_range)` | Why a ray stopped: first occupied voxel (distance, center, log-odds), first unknown voxel, and `RayStatus::{Occupied, Unknown, Clear}` | — |
 | `cast_ray_batch(origin, directions, ...)` | Many rays from one origin (parallel). Python returns `(end_points, hit_mask)` | loop over `castRay` |
 | `compute_ray(origin, end)` | Centers of all voxels a ray passes through | `computeRay` / `computeRayKeys` |
 | `get_occupied_voxels_bbx(min, max)` / `iter_leaves_bbx(min, max)` | Occupied voxels in a box. Python returns `(centers, sizes)` | `begin_leafs_bbx(min, max)` |
+| — / `bbx_occupancy_counts(min, max)` | Occupied, free and unknown voxel counts in a box at the finest resolution (pruned leaves counted by volume) | — |
 | `count_bbx_occupied_batch(mins, maxs)` | Number of occupied voxels in many boxes (parallel) | — |
 | `get_unknown_leaf_centers(min, max, depth=0)` | Unknown space in a box, for frontier exploration | `getUnknownLeafCenters` |
 | `get_normals(point, unknown_status=True)` | Surface normals of the voxel at a point | `getNormals` |

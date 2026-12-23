@@ -49,6 +49,7 @@ pub mod morton;
 pub mod octree;
 #[cfg(any(test, kani))]
 mod proofs;
+pub mod query;
 pub mod radix;
 pub mod stamped;
 pub mod storage;
@@ -62,6 +63,7 @@ pub use io_ot::{parse_ot_header, OtError, OtHeader, OT_FILE_HEADER};
 pub use key::{GridParams, OcTreeKey, TREE_DEPTH, TREE_KEY_LIMIT, TREE_MAX_VAL};
 pub use morton::{decode_morton_48, encode_morton_48, MortonKey};
 pub use octree::{logodds, probability, OcTree};
+pub use query::{BbxCounts, RayCastDetail, RayStatus};
 pub use radix::{radix_sort_and_dedup, radix_sort_morton};
 pub use stamped::{OcTreeStamped, StampedVoxelNode};
 pub use storage::{
