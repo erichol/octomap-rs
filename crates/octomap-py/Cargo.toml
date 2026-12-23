@@ -2,6 +2,7 @@
 
 [package]
 name = "octomap-py"
+publish = false  # published to PyPI as `octomap-rs`, not to crates.io
 version = "0.1.0"
 edition = "2021"
 license = "BSD-3-Clause"

@@ -1,110 +1,132 @@
 name: Release
 
+# Push a tag like v0.1.0 to build everything, create the GitHub release and publish to
+# crates.io and PyPI. "Run workflow" (manual) only builds, as a dry run.
 on:
   push:
-    tags:
-      - "v*.*.*"
+    tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-binaries:
-    name: Build Release Binaries (${{ matrix.target }})
+  cli:
+    name: CLI (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            archive: tar.xz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.xz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            archive: zip
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
-      - name: Build octomap-cli release binary
-        run: cargo build --release -p octomap-cli --target ${{ matrix.target }}
-
-      - name: Package artifact (Unix)
-        if: runner.os != 'Windows'
+      - run: cargo build --release --locked -p octomap-cli --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
         run: |
-          mkdir -p dist
-          cp target/${{ matrix.target }}/release/octomap-rs dist/
-          tar -cJf octomap-rs-${{ github.ref_name }}-${{ matrix.target }}.tar.xz -C dist octomap-rs
-
-      - name: Package artifact (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Compress-Archive -Path target/${{ matrix.target }}/release/octomap-rs.exe -DestinationPath octomap-rs-${{ github.ref_name }}-${{ matrix.target }}.zip
-
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+          name=octomap-rs-${{ github.ref_name }}-${{ matrix.target }}
+          mkdir dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "dist/$name.zip" ./target/${{ matrix.target }}/release/octomap-rs.exe
+          else
+            tar -cJf "dist/$name.tar.xz" -C target/${{ matrix.target }}/release octomap-rs
+          fi
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
-            octomap-rs-*.tar.xz
-            octomap-rs-*.zip
+          name: cli-${{ matrix.target }}
+          path: dist/*
 
-  build-python-wheels:
-    name: Build Python Wheels (${{ matrix.target }})
+  wheels:
+    name: Wheels (${{ matrix.os }} ${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64
-            manylinux: auto
-          - os: ubuntu-24.04-arm
-            target: aarch64
-            manylinux: auto
-          - os: macos-latest
-            target: aarch64
-            manylinux: off
-          - os: macos-13
-            target: x86_64
-            manylinux: off
-          - os: windows-latest
-            target: x64
-            manylinux: off
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64 }
+          - { os: macos-latest, target: aarch64 }
+          - { os: macos-latest, target: x86_64 }
+          - { os: windows-latest, target: x64 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build wheel via maturin
-        uses: PyO3/maturin-action@v1
+      - uses: PyO3/maturin-action@v1
         with:
           working-directory: crates/octomap-py
           target: ${{ matrix.target }}
           args: --release --out dist
-          manylinux: ${{ matrix.manylinux }}
+          manylinux: auto
       - uses: actions/upload-artifact@v4
         with:
           name: wheels-${{ matrix.os }}-${{ matrix.target }}
           path: crates/octomap-py/dist
 
-  attach-wheels:
-    name: Attach Python Wheels to Release
-    needs: build-python-wheels
+  sdist:
+    name: Python source package
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: -m crates/octomap-py/Cargo.toml --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-sdist
+          path: dist
+
+  github-release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cli, wheels, sdist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+  pypi:
+    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # trusted publishing: no API token stored anywhere
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: wheels-*
-          merge-multiple: true
           path: dist
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  crates-io:
+    name: Publish to crates.io
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cli]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo publish --workspace --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
