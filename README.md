@@ -52,7 +52,7 @@ tree.insert_point_cloud(&points, glam::Vec3A::ZERO, 20.0, false, false);
 tree.write_bt_file("map.bt")?;
 ```
 
-More, including the CLI, ROS 2 setup and thread control: [docs/USAGE.md](docs/USAGE.md).
+**[API reference](docs/API.md)**: every function with its arguments and C++ OctoMap equivalent. Guides for ROS 2, the CLI and threads: [docs/USAGE.md](docs/USAGE.md).
 
 ## Acknowledgements
 
