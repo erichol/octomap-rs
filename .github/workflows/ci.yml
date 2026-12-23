@@ -90,12 +90,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install maturin & numpy
-        run: pip install maturin numpy
+      - name: Install numpy
+        run: pip install numpy
 
       - name: Build & test octomap-py
         run: |
-          (cd crates/octomap-py && maturin develop --release)
+          pip install ./crates/octomap-py
           python3 -m unittest -v crates/octomap-py/tests/test_octomap_py.py
 
       - name: Build octomap-cxx & run C++17 ASan/UBSan consumer + compat test
