@@ -20,15 +20,22 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-15-intel, target: aarch64-apple-darwin }
-          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: macos-15-intel, target: universal-apple-darwin } # one binary for Apple Silicon + Intel
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-      - run: cargo build --release --locked -p octomap-cli --target ${{ matrix.target }}
+          targets: ${{ matrix.target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+      - if: matrix.target != 'universal-apple-darwin'
+        run: cargo build --release --locked -p octomap-cli --target ${{ matrix.target }}
+      - if: matrix.target == 'universal-apple-darwin'
+        run: |
+          cargo build --release --locked -p octomap-cli --target aarch64-apple-darwin
+          cargo build --release --locked -p octomap-cli --target x86_64-apple-darwin
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create -output target/universal-apple-darwin/release/octomap-rs \
+            target/aarch64-apple-darwin/release/octomap-rs target/x86_64-apple-darwin/release/octomap-rs
       - name: Package
         shell: bash
         run: |
