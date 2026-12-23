@@ -9,7 +9,7 @@ members = [
 exclude = ["verification/fuzz", "crates/octomap-py"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "BSD-3-Clause"
 authors = ["octomap-rs contributors"]
@@ -44,7 +44,7 @@ keywords = ["octomap", "octree", "robotics", "slam", "esdf"]
 categories = ["algorithms", "data-structures", "science::robotics"]
 
 [dependencies]
-octomap-core = { path = "crates/octomap-core", version = "0.1.0" }
+octomap-core = { path = "crates/octomap-core", version = "0.1.1" }
 
 [dev-dependencies]
 criterion.workspace = true

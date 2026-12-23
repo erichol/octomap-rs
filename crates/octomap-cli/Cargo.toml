@@ -15,7 +15,7 @@ name = "octomap-rs"
 path = "src/main.rs"
 
 [dependencies]
-octomap-core = { path = "../octomap-core", version = "0.1.0", features = ["std", "rayon"] }
+octomap-core = { path = "../octomap-core", version = "0.1.1", features = ["std", "rayon"] }
 clap.workspace = true
 glam = { workspace = true, features = ["std"] }
 byteorder = { workspace = true, features = ["std"] }

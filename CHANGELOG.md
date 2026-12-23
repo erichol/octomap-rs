@@ -2,6 +2,13 @@
 
 All notable changes to `octomap-rs` are documented in this file.
 
+## [0.1.1] - 2026-12-23
+
+### Fixed
+- Python: prebuilt macOS wheel (Apple Silicon + Intel), and source installs from PyPI now link on macOS.
+- Release: macOS command-line binary is one universal file for Apple Silicon + Intel.
+- Docs: install with `pip install octomap-rs` and `cargo add octomap-core`.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added

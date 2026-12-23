@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "octomap-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "byteorder",
  "clap",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "octomap-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "octomap-cxx"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cxx",
  "cxx-build",
@@ -570,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "octomap-rs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "glam",

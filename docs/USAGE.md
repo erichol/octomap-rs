@@ -58,7 +58,7 @@ Subscribes to `/cloud_in` (`sensor_msgs/PointCloud2`) and publishes the exact sa
 ## 2. Python & Zero-Copy NumPy (`octomap-py`)
 
 ```bash
-pip install "git+https://github.com/erichol/octomap-rs#subdirectory=crates/octomap-py"
+pip install octomap-rs
 # Or from a checkout:
 cd crates/octomap-py && maturin develop --release
 ```
@@ -98,9 +98,9 @@ Full type stubs live in [crates/octomap-py/octomap_rs.pyi](../crates/octomap-py/
 ## 3. Rust (`octomap-core`)
 
 ```bash
-cargo add octomap-core --git https://github.com/erichol/octomap-rs
+cargo add octomap-core
 # Embedded / #![no_std] + alloc (no OS threads):
-cargo add octomap-core --git https://github.com/erichol/octomap-rs --no-default-features
+cargo add octomap-core --no-default-features
 ```
 
 ```rust

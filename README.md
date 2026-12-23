@@ -33,7 +33,7 @@ All benchmarks, the method, the comparison with Bonxai, and how to reproduce eve
 + using namespace octomap_rs::compat;
 ```
 
-**Python**: `pip install "git+https://github.com/erichol/octomap-rs#subdirectory=crates/octomap-py"`
+**Python**: `pip install octomap-rs`
 
 ```python
 import octomap_rs
@@ -44,7 +44,7 @@ esdf = tree.compute_esdf_bbx((-4, -4, 0), (4, 4, 2.5), max_dist=3.0, signed=True
 tree.write_bt("map.bt")
 ```
 
-**Rust**: `cargo add octomap-core --git https://github.com/erichol/octomap-rs`
+**Rust**: `cargo add octomap-core`
 
 ```rust
 let mut tree = octomap_core::OcTree::new(0.05);
