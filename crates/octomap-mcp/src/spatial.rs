@@ -164,6 +164,23 @@ pub fn raycast_clearance(args: &Args, e: &mut WindowEntry) -> ToolResult<Value> 
     if let Some(b) = best {
         out["hit_persistence"] = persistence(e, e.tree.coord_to_key(b.1));
     }
+    if e.tree.search(origin).is_none() {
+        // A ray that starts in unobserved space says nothing about the path.
+        // Point the caller at the sensor's own positions, which are known.
+        let nearest_pose = e.trajectory.iter().map(|(_, p)| *p).min_by(|a, b| {
+            a.distance_squared(origin)
+                .total_cmp(&b.distance_squared(origin))
+        });
+        out["origin_unknown"] = json!(true);
+        out["hint"] = match nearest_pose {
+            Some(p) => json!(format!(
+                "the origin voxel was never observed, so rays start in unknown space; \
+                 try an origin on the sensor trajectory, e.g. the nearest sensor pose [{:.2}, {:.2}, {:.2}]",
+                p.x, p.y, p.z
+            )),
+            None => json!("the origin voxel was never observed, so rays start in unknown space"),
+        };
+    }
     e.last_ray = Some(LastRay {
         origin,
         direction: dir,

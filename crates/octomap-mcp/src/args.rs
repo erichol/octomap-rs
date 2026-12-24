@@ -137,7 +137,8 @@ impl<'a> Args<'a> {
 /// Rounds to millimetres so outputs stay short and deterministic.
 pub fn r3(x: f64) -> f64 {
     if x.is_finite() {
-        (x * 1000.0).round() / 1000.0
+        // `+ 0.0` turns a rounded -0.0 into 0.0 so JSON never shows "-0.0".
+        (x * 1000.0).round() / 1000.0 + 0.0
     } else {
         0.0
     }

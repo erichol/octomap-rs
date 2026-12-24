@@ -231,6 +231,17 @@ fn full_workflow_on_synthetic_flight() {
     );
     assert_eq!(r["status"], "unknown");
     assert!(r["hit_point"].is_null());
+    assert!(
+        r["origin_unknown"].is_null(),
+        "the origin itself was observed: {r}"
+    );
+    // An origin in never-observed space gets a hint towards the trajectory.
+    let r = c.ok(
+        "raycast_clearance",
+        json!({"window_id": "w_2", "origin": [-5.0, 8.0, 6.0], "direction": [1.0, 0.0, 0.0], "max_distance_m": 3.0}),
+    );
+    assert_eq!(r["origin_unknown"], true, "{r}");
+    assert!(r["hint"].as_str().unwrap().contains("sensor pose"), "{r}");
 
     // Ghost vs wall vs pole.
     let g = c.ok(
@@ -286,7 +297,10 @@ fn full_workflow_on_synthetic_flight() {
     assert_eq!(w3["frames_processed"], 50);
     let pts = f(&w3["points_inserted"]);
     assert!((100_000.0..=500_000.0).contains(&pts), "{pts}");
-    if !cfg!(debug_assertions) {
+    // Wall-clock limits fail on a busy machine, so the 500 ms budget is only
+    // enforced when asked for (CI sets OCTOMAP_MCP_ASSERT_PERF=1).
+    eprintln!("5 s window build: {} ms", w3["build_time_ms"]);
+    if !cfg!(debug_assertions) && std::env::var_os("OCTOMAP_MCP_ASSERT_PERF").is_some() {
         assert!(f(&w3["build_time_ms"]) < 500.0, "{w3}");
     }
 

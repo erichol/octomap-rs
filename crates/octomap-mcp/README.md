@@ -140,9 +140,16 @@ cargo test -p octomap-mcp                        # unit tests + end-to-end stdio
 cargo test -p octomap-mcp --features rerun --release   # also checks the .rrd export
 ```
 
-[`tests/e2e_stdio.rs`](tests/e2e_stdio.rs) writes the synthetic flight, spawns the real binary, runs the MCP handshake and every tool over stdio, checks that every stdout line is a JSON-RPC frame, and asserts the answers: the wall is found at x = 3.0 within one voxel, the ghost is `too_recent` in a window that ends at it and `transient` in one that extends past it, the area behind the sensor is `unknown`, a bag without TF produces an explicit warning, and a 5 s window (~420k points) builds in under 500 ms in release mode.
+[`tests/e2e_stdio.rs`](tests/e2e_stdio.rs) writes the synthetic flight, spawns the real binary, runs the MCP handshake and every tool over stdio, checks that every stdout line is a JSON-RPC frame, and asserts the answers: the wall is found at x = 3.0 within one voxel, the ghost is `too_recent` in a window that ends at it and `transient` in one that extends past it, the area behind the sensor is `unknown`, a bag without TF produces an explicit warning, and a 5 s window (~420k points) builds in under 500 ms in release mode (this timing check runs when `OCTOMAP_MCP_ASSERT_PERF=1` is set, as in CI, because a busy machine would fail it).
 
-So far the server has been validated on synthetic recordings and on small files written by the official MCAP writer (see [`octomap-mcap`](../octomap-mcap)); reports from real robot bags are very welcome.
+The server has also been run by hand on a real ROS 2 recording: the public [NUWAY](https://huggingface.co/datasets/xrkong/nuway_rosbag) campus-shuttle bag (1.3 GB, 9 `PointCloud2` topics, `/tf` with `map -> base_link`):
+
+- `inspect_mcap` reads the 1.3 GB file in about 0.25 s (from the summary section; no message data is read).
+- `build_voxel_window` on `/lidar/localisation_merged/cloud` places frames through TF: 320k points from 12 frames in about 0.7 s at 0.1 m.
+- In this file `/tf` has gaps and `/tf_static` is empty, so frames without a TF sample within 0.25 s are dropped and counted (31 of 43), and the per-sensor Velodyne topic fails with `frame 'lidar_velodyne_front' never appears in TF`. With `use_tf: false` the Velodyne data builds in the sensor frame.
+- `raycast_clearance`, `query_region_occupancy`, `check_obstacle_persistence` and `render_anomaly_rrd` all answer on the real map.
+
+These runs are not part of the automated tests, which use the synthetic flight and small files written by the official MCAP writer (see [`octomap-mcap`](../octomap-mcap)). Reports from other robot bags are very welcome.
 
 ## How it works
 

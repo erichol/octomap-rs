@@ -332,7 +332,11 @@ pub fn load_window(reader: &mut McapReader, req: &WindowRequest) -> Result<Windo
     for e in errs.into_iter().take(3) {
         warn(&mut out.warnings, e);
     }
-    out.placement = placements.into_iter().collect::<Vec<_>>().join("+");
+    out.placement = if placements.is_empty() {
+        "none".to_string()
+    } else {
+        placements.into_iter().collect::<Vec<_>>().join("+")
+    };
     out.frames = frames;
     Ok(out)
 }
