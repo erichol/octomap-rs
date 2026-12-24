@@ -1,0 +1,23 @@
+[package]
+name = "octomap-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "MCP server that answers 3D spatial debugging questions about ROS 2 .mcap recordings"
+readme = "README.md"
+keywords = ["mcp", "robotics", "ros2", "octomap", "llm"]
+categories = ["command-line-utilities", "science::robotics"]
+
+[features]
+default = []
+rerun = ["dep:rerun"]
+
+[dependencies]
+octomap-core = { path = "../octomap-core", version = "0.1.1", features = ["std", "rayon"] }
+octomap-mcap = { path = "../octomap-mcap", version = "0.1.1" }
+glam = { workspace = true, features = ["std"] }
+serde_json = "1.0"
+rustc-hash = { workspace = true, features = ["std"] }
+rerun = { version = "0.46", optional = true, default-features = false, features = ["sdk"] }

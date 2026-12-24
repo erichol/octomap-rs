@@ -1,0 +1,16 @@
+[package]
+name = "octomap-mcap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Pure-Rust ROS 2 MCAP reader: PointCloud2 + TF decoding without a ROS installation"
+readme = "README.md"
+keywords = ["mcap", "ros2", "pointcloud", "robotics", "tf"]
+categories = ["parser-implementations", "science::robotics"]
+
+[dependencies]
+glam = { workspace = true, features = ["std"] }
+ruzstd = "0.9"
+lz4_flex = { version = "0.14", default-features = false, features = ["frame", "std"] }

@@ -54,6 +54,15 @@ tree.write_bt_file("map.bt")?;
 
 **[API reference](docs/API.md)**: every function with its arguments and C++ OctoMap equivalent. Guides for ROS 2, the CLI and threads: [docs/USAGE.md](docs/USAGE.md).
 
+## Ask an LLM about your robot recordings
+
+[`octomap-mcp`](crates/octomap-mcp) is an MCP server for Claude, Cursor and other LLM clients. Point it at a ROS 2 `.mcap` file and ask *"at 4 s the drone aborted: was there a real obstacle in its braking corridor, or a sensor glitch?"*. It builds an OctoMap of just that time window and answers with ray casts, region queries and per-voxel hit counts that separate solid obstacles from blind spots and one-frame ghosts. No ROS installation needed.
+
+```bash
+cargo install --path crates/octomap-mcp --features rerun
+claude mcp add octomap -- octomap-mcp
+```
+
 ## Links
 
 | | |
@@ -62,6 +71,7 @@ tree.write_bt_file("map.bt")?;
 | Rust API docs | [docs.rs/octomap-core](https://docs.rs/octomap-core) |
 | Command-line tool | [crates.io/crates/octomap-cli](https://crates.io/crates/octomap-cli), or prebuilt binaries on the [releases page](https://github.com/erichol/octomap-rs/releases) |
 | Python package | [pypi.org/project/octomap-rs](https://pypi.org/project/octomap-rs/) |
+| MCP server for LLM clients | [crates/octomap-mcp](crates/octomap-mcp) |
 | API reference | [docs/API.md](docs/API.md) |
 | Usage guide (C++/ROS 2, Python, Rust, CLI) | [docs/USAGE.md](docs/USAGE.md) |
 | Benchmarks and method | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
