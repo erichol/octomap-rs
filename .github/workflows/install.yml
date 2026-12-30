@@ -1,0 +1,47 @@
+name: Install steps
+on:
+  push:
+    branches: ["test/install-steps"]
+jobs:
+  install:
+    name: Guide (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    container: ros:${{ matrix.distro }}
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [humble, jazzy]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: What a ROS user already has
+        run: |
+          apt-get update -qq && apt-get install -y -qq curl > /dev/null
+          rosdep update > /dev/null
+          mkdir -p ~/ros2_ws/src
+      - name: Install Rust as rustup.rs says
+        run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y 2>&1 | tail -3
+      - name: Commands from docs/USAGE.md
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash; source ~/.cargo/env
+          curl -sSf https://raw.githubusercontent.com/erichol/octomap-rs/main/docs/USAGE.md > /tmp/usage.md
+          awk '/^### ROS 2: replacing/{s=1} s&&/^```bash/{p=1;next} p&&/^```/{exit} p' /tmp/usage.md > /tmp/steps.sh
+          cat /tmp/steps.sh; test "$(wc -l < /tmp/steps.sh)" -eq 3
+          set -eo pipefail; time source /tmp/steps.sh
+      - name: Start it with the changed launch line
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash; source ~/ros2_ws/install/setup.bash
+          cat > /tmp/my.launch.xml <<'X'
+          <launch>
+            <node pkg="octomap_rs_server" exec="octomap_server_node" name="octomap_server">
+              <param name="resolution" value="0.05"/>
+            </node>
+          </launch>
+          X
+          for l in "/tmp/my.launch.xml" "octomap_rs_server octomap_mapping.launch.xml"; do
+            timeout -s INT 25 ros2 launch $l > /tmp/launch.log 2>&1 &
+            sleep 10; echo "== $l"; ros2 node list --no-daemon --spin-time 5; ros2 topic list --no-daemon --spin-time 5 | tr '\n' ' '; echo
+            wait || true; cat /tmp/launch.log; grep -q "process started" /tmp/launch.log; ! grep -qiE "process has died|error" /tmp/launch.log
+          done
+          echo INSTALL_OK
