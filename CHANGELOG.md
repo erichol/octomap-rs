@@ -6,15 +6,18 @@ All notable changes to `octomap-rs` are documented in this file.
 
 ### Added
 - C++: the everyday OctoMap API for `OcTree`, `ColorOcTree` and `OcTreeStamped`: key-based functions (`coordToKey`, `keyToCoord`, `computeRayKeys`, `KeySet`, …), iterators with keys and a maximum depth, `point3d`/`Quaternion`/`pose6d` math, inserting with a sensor pose, `getRayIntersection`, copies, streams, and `OcTree(filename)`. CI runs the same test code against C++ OctoMap and compares every result.
+- **ROS 2 package `octomap_rs_server`**, a drop-in for `octomap_server` with the same node name, parameters, topics and services, built from upstream's source. CI runs both side by side and compares every message.
 - `insert_scan` / `insertScan`: scan insertion with the rules of the ROS `octomap_server`.
-- `OcTree::leaves_at_depth`, `metric_bounds_f64`, `copy_sensor_model`, and `octree_mut()` on color and stamped trees.
+- `OcTree::map_layers` (occupied voxels, free voxels and 2D map in one parallel pass), `leaves_at_depth`, `set_leaf_values_bbx`, `metric_bounds_f64`, `copy_sensor_model`, and `octree_mut()` on color and stamped trees.
 
 ### Fixed
 - **ROS 2 node:** publishing the binary map rounded the probabilities of the live map to free/occupied. `to_ros_msg_binary` no longer changes the map.
-- **ROS 2 node:** the `colcon` build failed on ROS 2 Jazzy.
+- The `colcon` build of `octomap_rs_cxx` failed on ROS 2 Jazzy.
 - Searching at a depth below 16 missed coarse voxels that reach past the edge of the known map.
 
 ### Changed
+- `.bt`/`.ot` files and ROS messages are written in parallel, with the same bytes.
+- The old `octomap_rs_server` node in `octomap_rs_cxx` is replaced by the new package.
 - C++: `updateNode()` and `setNodeValue()` return the updated voxel instead of `bool`, file functions return `false` for unreadable files, and `insertPointCloudRays` ignores `maxrange`, all as in OctoMap.
 
 ## [0.1.2] - 2026-12-30

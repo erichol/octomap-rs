@@ -15,7 +15,7 @@ set(DEPENDENCIES
 
 find_package(ament_cmake REQUIRED)
 find_package(octomap_rs_cxx REQUIRED)
-find_package(PCL REQUIRED COMPONENTS common filters sample_consensus segmentation)
+find_package(PCL REQUIRED)
 foreach(dependency ${DEPENDENCIES})
   find_package(${dependency} REQUIRED)
 endforeach()

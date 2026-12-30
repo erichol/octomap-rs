@@ -6,7 +6,7 @@
 
 ## 1. C++ & ROS 2 (`octomap-cxx`)
 
-Drop [crates/octomap-cxx](../crates/octomap-cxx) into any CMake or ROS 2 `colcon` workspace (ships with [CMakeLists.txt](../crates/octomap-cxx/CMakeLists.txt), [package.xml](../crates/octomap-cxx/package.xml), [octomap_rs_compat.hpp](../crates/octomap-cxx/include/octomap_rs_compat.hpp), and [octomap_rs_server_node.cpp](../crates/octomap-cxx/src/octomap_rs_server_node.cpp)).
+Drop [crates/octomap-cxx](../crates/octomap-cxx) into any CMake or ROS 2 `colcon` workspace (ships with [CMakeLists.txt](../crates/octomap-cxx/CMakeLists.txt), [package.xml](../crates/octomap-cxx/package.xml), and [octomap_rs_compat.hpp](../crates/octomap-cxx/include/octomap_rs_compat.hpp)).
 
 ### Using it in existing C++ code
 
@@ -74,12 +74,37 @@ OcTree fast = fromOctomap(*original);
 
 All nodes, exact log-odds, resolution and sensor-model parameters are copied. Bounding-box limits and change-detection records are not. Each call copies the whole map. `ColorOcTree` and `OcTreeStamped` have no in-memory converter; use `.ot` files.
 
-### ROS 2 `octomap_rs_server` node
+### ROS 2: replacing `octomap_server`
+
+[`octomap_rs_server`](../ros2/octomap_rs_server) is upstream's `octomap_server` 2.3.1 with the map swapped for `octomap-rs`. Build it in your workspace (needs [Rust](https://rustup.rs)):
+
 ```bash
-colcon build --packages-select octomap_rs
-ros2 run octomap_rs octomap_rs_server --ros-args -p resolution:=0.05 -p max_range:=20.0
+cd ~/ros2_ws/src && git clone https://github.com/erichol/octomap-rs.git
+cd .. && rosdep install --from-paths src/octomap-rs/ros2 src/octomap-rs/crates/octomap-cxx --ignore-src -y
+colcon build --packages-up-to octomap_rs_server
 ```
-Subscribes to `/cloud_in` (`sensor_msgs/PointCloud2`) and publishes the exact same `/octomap_binary`, `/octomap_full`, and `/projected_map` topics as upstream `octomap_server`.
+
+Then change the package name in your launch file. Everything else stays:
+
+```diff
+- <node pkg="octomap_server" exec="octomap_server_node" name="octomap_server">
++ <node pkg="octomap_rs_server" exec="octomap_server_node" name="octomap_server">
+```
+
+As a composable node, use package `octomap_rs_server` and plugin `octomap_rs_server::OctomapServer`.
+
+It has the same node name, parameters, topics and services. A [test](../ros2/octomap_rs_server/test/compare_with_upstream.py) runs both servers side by side in CI and compares every message. Known differences:
+
+- Voxels in `occupied_cells_vis_array`, `free_cells_vis_array` and `octomap_point_cloud_centers` come in another order.
+- `incremental_2D_projection` is accepted, but the 2D map is always projected completely. In upstream 2.3.1 that option leaves updated areas unknown.
+- `projected_map` with `max_depth` below 16 fills large voxels completely; upstream leaves parts of them out.
+- `color_free.a` sets the transparency of free cells; upstream writes it into the red channel.
+- `ground_filter.*` parameters can be changed while running; upstream ignores such changes.
+- `filter_speckles` has no effect, as in upstream.
+
+Not included: the color, multilayer, tracking and static servers and `octomap_saver`. Upstream's `octomap_saver` works with this server.
+
+The server uses all cores. To limit it, set `RAYON_NUM_THREADS`, for example `RAYON_NUM_THREADS=2 ros2 launch …`.
 
 ---
 
