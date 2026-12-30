@@ -2,6 +2,14 @@
 
 All notable changes to `octomap-rs` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- `octomap_rs_server` is also tested on ROS 2 Humble, with the same comparison as on Jazzy.
+
+### Fixed
+- C++ header: GCC 11 (Humble) and 12 can skip a rounding to `float` when optimizing, so `keyToCoord` was off by less than a micrometer in our tests and the origin of `projected_map` differed from upstream in the last digits.
+
 ## [0.1.3] - 2026-12-30
 
 ### Added

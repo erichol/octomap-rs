@@ -44,7 +44,7 @@ All benchmarks, the method, the comparison with Bonxai, and how to reproduce eve
 + <node pkg="octomap_rs_server" exec="octomap_server_node" name="octomap_server">
 ```
 
-Same parameters, topics and services as `octomap_server` 2.3.1; CI runs both servers side by side on ROS 2 Jazzy and compares every message. The color, multilayer and tracking servers are not included. [Setup and the few differences](docs/USAGE.md#ros-2-replacing-octomap_server).
+Same parameters, topics and services as `octomap_server` 2.3.1; CI runs both servers side by side on ROS 2 Humble and Jazzy and compares every message. The color, multilayer and tracking servers are not included. [Setup and the few differences](docs/USAGE.md#ros-2-replacing-octomap_server).
 
 **C++**: build `crates/octomap-cxx` (CMake/colcon package) and change the include and namespace:
 

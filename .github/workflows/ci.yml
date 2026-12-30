@@ -95,6 +95,7 @@ jobs:
       # GCC 11 and 12 can skip roundings to float (see detail::to_float)
       - name: C++ API gives the same results when GCC 12 optimizes
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq g++-12 > /dev/null
           for f in -O1 -O3; do
             g++-12 $f -std=c++17 -ffp-contract=off \
               -Icrates/octomap-cxx/include -isystem /tmp/octomap-cpp/octomap/include \
