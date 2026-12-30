@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [jazzy]
+        distro: [humble, jazzy]
     container:
       image: ros:${{ matrix.distro }}
       options: --shm-size=2g
