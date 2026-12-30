@@ -185,27 +185,23 @@ def main() -> None:
     rclpy.init()
     node = rclpy.create_node("bench_driver")
     all_topics = ["octomap_binary", "octomap_full", "projected_map"]
-    # "3 topics": both servers send the same three maps. "defaults": all settings left as shipped.
+    # Without "latch" a server only sends what somebody subscribes to. By default it sends everything.
     configs = {
-        "binary only": (["octomap_binary"], {"latch": False}, {"projected_map_half_extent": 60.0}),
-        "3 topics": (all_topics, {"latch": False}, {"publish_full": True, "projected_map_half_extent": 60.0}),
-        "defaults": (all_topics, {}, None),
+        "binary only": (["octomap_binary"], {"latch": False}),
+        "3 topics": (all_topics, {"latch": False}),
+        "defaults": (all_topics, {}),
     }
     results = []
     for scene, (res, frames) in scenes(args.scenes).items():
         print(f"\n## {scene}: {len(frames)} scans, {np.mean([len(p) for _, p in frames]):,.0f} points each\n", flush=True)
         print("| Config | Server | Insert | Publish | Callback total | Round trip | CPU per scan | Peak RAM |")
         print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
-        for config, (topics, up_params, rs_params) in configs.items():
+        for config, (topics, params) in configs.items():
             runs = {n: [] for n in servers}
             for _ in range(args.rounds):
                 for name, (exe, threads) in servers.items():
-                    params = rs_params if "octomap_rs" in exe else up_params
-                    if params is not None:
-                        runs[name].append(run(node, exe, threads, res, frames, topics, params))
+                    runs[name].append(run(node, exe, threads, res, frames, topics, params))
             for name, rr in runs.items():
-                if not rr:
-                    continue
                 m = {k: st.median(r[k] for r in rr) for k in rr[0] if isinstance(rr[0][k], float)}
                 m |= {"scene": scene, "config": config, "server": name, "sha": rr[0]["sha"], "bytes": rr[0]["bytes"], "rounds": rr}
                 results.append(m)
@@ -216,7 +212,7 @@ def main() -> None:
                     flush=True,
                 )
             for t in topics:
-                seen = {n: (rr[0]["sha"][t], rr[0]["bytes"][t]) for n, rr in runs.items() if rr}
+                seen = {n: (rr[0]["sha"][t], rr[0]["bytes"][t]) for n, rr in runs.items()}
                 same = "identical" if len({v[0] for v in seen.values()}) == 1 else f"DIFFERENT {seen}"
                 print(f"<!-- {config} / {t}: {same} -->", flush=True)
     args.out.write_text(json.dumps(results, indent=1))

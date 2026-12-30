@@ -3,16 +3,11 @@
 <package format="3">
   <name>octomap_rs_cxx</name>
   <version>0.1.2</version>
-  <description>OctoMap-compatible maps in Rust with a C++ / ROS 2 API (octomap-rs)</description>
+  <description>OctoMap-compatible maps in Rust with a C++ API (octomap-rs)</description>
   <maintainer email="maintainers@octomap-rs.org">octomap-rs contributors</maintainer>
   <license>BSD-3-Clause</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
-  <depend>rclcpp</depend>
-  <depend>sensor_msgs</depend>
-  <depend>nav_msgs</depend>
-  <depend>octomap_msgs</depend>
-  <depend>tf2_ros</depend>
 
   <export>
     <build_type>ament_cmake</build_type>

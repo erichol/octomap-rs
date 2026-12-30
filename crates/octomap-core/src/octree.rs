@@ -13,6 +13,7 @@ use crate::dda::{
     LEAF_DEPTH_TAG,
 };
 use crate::key::{GridParams, OcTreeKey, TREE_DEPTH, TREE_KEY_LIMIT};
+use crate::layers::visit_blocks;
 use crate::morton::{split_by_3, MortonKey};
 use crate::radix::radix_sort_and_dedup;
 #[cfg(feature = "rayon")]
@@ -569,6 +570,19 @@ impl OcTree {
         points.iter().map(|&p| self.search(p)).collect()
     }
 
+    /// Overwrites the log-odds of all leaves in the inclusive key box (see [`Self::leaves_at_depth`]),
+    /// without clamping, splitting or merging voxels. Call [`Self::update_inner_occupancy`] afterwards.
+    pub fn set_leaf_values_bbx(&mut self, min: OcTreeKey, max: OcTreeKey, log_odds: f32) {
+        for (key, depth, _) in self.leaves_at_depth(0, Some((min, max))) {
+            let mk = MortonKey::from_key_at_depth(key, depth);
+            if mk.is_root() {
+                self.storage.root_log_odds = log_odds;
+            } else if let Some(blk) = self.storage.get_block_mut(mk.parent_unchecked()) {
+                blk.log_odds[mk.child_index() as usize] = log_odds;
+            }
+        }
+    }
+
     /// Metric bounds of all leaves in double precision, computed like upstream `getMetricMin/Max`.
     pub fn metric_bounds_f64(&self) -> Option<([f64; 3], [f64; 3])> {
         let mut min = [f64::MAX; 3];
@@ -634,6 +648,23 @@ impl OcTree {
         } else {
             max_depth.min(TREE_DEPTH)
         };
+        let Some((lo, hi)) = bounds else {
+            let mut out = Vec::new();
+            let mut add = |_, key, depth, lo| out.push((key, depth, VoxelNode::new_leaf(lo)));
+            if self.storage.root_exists && !self.storage.top_blocks.contains_key(&MortonKey::ROOT) {
+                add(
+                    [0; 3],
+                    MortonKey::ROOT.to_key(),
+                    0,
+                    self.storage.root_log_odds,
+                );
+            }
+            visit_blocks(&self.storage.top_blocks, max_depth, &mut add);
+            for shard in &self.storage.shards {
+                visit_blocks(&shard.blocks, max_depth, &mut add);
+            }
+            return out;
+        };
         let mut seen: HashSet<MortonKey, FxBuildHasher> = HashSet::with_hasher(FxBuildHasher);
         let cut = |(mk, node): (MortonKey, VoxelNode)| {
             if mk.depth() <= max_depth {
@@ -645,9 +676,6 @@ impl OcTree {
             }
             let key = top.to_key();
             Some((key, max_depth, self.search_key(key, max_depth)?))
-        };
-        let Some((lo, hi)) = bounds else {
-            return self.iter_leaves().filter_map(cut).collect();
         };
 
         // Like upstream, nodes above the finest level also count when they only touch the lower
@@ -2017,6 +2045,9 @@ mod tests {
                     reference_insert_scan(&mut reference, &ground, &points, origin, max_range);
                 }
                 assert!(fast.len() > 100);
+                let nodes = fast.len();
+                fast.prune();
+                assert_eq!(fast.len(), nodes, "insertion merges voxels itself");
                 assert_eq!(
                     full_bytes(&mut fast),
                     full_bytes(&mut reference),

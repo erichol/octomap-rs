@@ -45,6 +45,7 @@ pub mod grid2d;
 pub mod io_bt;
 pub mod io_ot;
 pub mod key;
+pub mod layers;
 pub mod morton;
 pub mod octree;
 #[cfg(any(test, kani))]
@@ -61,6 +62,7 @@ pub use grid2d::{OccupancyGrid2D, GRID_FREE, GRID_OCCUPIED, GRID_UNKNOWN};
 pub use io_bt::{BtError, BT_FILE_HEADER};
 pub use io_ot::{parse_ot_header, OtError, OtHeader, OT_FILE_HEADER};
 pub use key::{GridParams, OcTreeKey, TREE_DEPTH, TREE_KEY_LIMIT, TREE_MAX_VAL};
+pub use layers::{LayerRequest, MapLayers};
 pub use morton::{decode_morton_48, encode_morton_48, MortonKey};
 pub use octree::{logodds, probability, OcTree};
 pub use query::{BbxCounts, RayCastDetail, RayStatus};

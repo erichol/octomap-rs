@@ -1,0 +1,32 @@
+name: Build octomap_rs_server
+description: Installs upstream octomap_server and builds octomap_rs_server into /ws/install
+
+inputs:
+  distro:
+    required: true
+  upstream-from-source:
+    description: Also builds upstream's server with -O3 into /ws/up/install
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        apt-get update
+        apt-get install -y curl python3-pip python3-numpy $(printf 'ros-${{ inputs.distro }}-%s ' octomap-server \
+          octomap-msgs message-filters nav-msgs pcl-conversions pcl-ros rclcpp-components sensor-msgs std-srvs \
+          tf2-eigen tf2-geometry-msgs tf2-ros visualization-msgs)
+    - uses: dtolnay/rust-toolchain@stable
+    - shell: bash
+      run: |
+        source /opt/ros/${{ inputs.distro }}/setup.bash
+        mkdir -p /ws/up && cd /ws
+        if [ "${{ inputs.upstream-from-source }}" = true ]; then
+          git clone -q --depth 1 -b 2.3.1 https://github.com/OctoMap/octomap_mapping.git up/src
+          (cd up && colcon build --base-paths src/octomap_server --cmake-args -DCMAKE_BUILD_TYPE=Release > build.log 2>&1 \
+            || { cat build.log; exit 1; }) &
+        fi
+        colcon build --base-paths "$GITHUB_WORKSPACE/crates/octomap-cxx" "$GITHUB_WORKSPACE/ros2" \
+          --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+        wait %1 2>/dev/null || [ "${{ inputs.upstream-from-source }}" != true ]

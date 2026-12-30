@@ -6,7 +6,8 @@ concurrency:
 
 on:
   push:
-    branches: ["feat/ros-**"]
+    branches: ["main", "feat/ros-**"]
+  pull_request:
   workflow_dispatch:
 
 defaults:
@@ -14,43 +15,61 @@ defaults:
     shell: bash
 
 jobs:
-  server-benchmark:
-    name: Server speed test (Jazzy, x86-64)
+  # Builds the server on a distribution and compares every message with upstream's server
+  parity:
+    name: Same messages as octomap_server (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [jazzy]
+    container:
+      image: ros:${{ matrix.distro }}
+      options: --shm-size=2g
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ros-server
+        with:
+          distro: ${{ matrix.distro }}
+      - name: Compare every topic, service and parameter
+        run: |
+          source /ws/install/setup.bash
+          python3 ros2/octomap_rs_server/test/compare_with_upstream.py | tee parity.txt
+          tail -1 parity.txt >> "$GITHUB_STEP_SUMMARY"
+
+  # Times whole servers. On main only when started by hand.
+  speed:
+    name: Server speed test (${{ matrix.scene }})
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/feat/ros-')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [building_5cm, outdoor_10cm]
     container:
       image: ros:jazzy
       options: --shm-size=2g
     steps:
       - uses: actions/checkout@v4
-      - name: Install upstream octomap_server and tools
-        run: |
-          apt-get update
-          apt-get install -y curl python3-pip python3-numpy ros-jazzy-octomap-server ros-jazzy-octomap-msgs \
-            ros-jazzy-tf2-ros ros-jazzy-nav-msgs ros-jazzy-sensor-msgs ros-jazzy-pcl-ros
-          pip install --break-system-packages octomap-rs==0.1.2
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build upstream octomap_server from source (-O3) and octomap_rs_server
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          mkdir -p /ws/src
-          git clone -q --depth 1 -b 2.3.1 https://github.com/OctoMap/octomap_mapping.git /ws/src/octomap_mapping
-          cd /ws
-          colcon build --base-paths src/octomap_mapping/octomap_server "$GITHUB_WORKSPACE/crates/octomap-cxx" \
-            --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - uses: ./.github/actions/ros-server
+        with:
+          distro: jazzy
+          upstream-from-source: "true"
       - name: Run
         run: |
-          source /opt/ros/jazzy/setup.bash
+          pip install --break-system-packages octomap-rs==0.1.2
           source /ws/install/setup.bash
           lscpu | grep -E "Model name|^CPU\(s\)"
-          python3 benchmarks/ros/bench_server.py \
+          python3 benchmarks/ros/bench_server.py --scenes ${{ matrix.scene }} \
             --server "octomap_server (apt)=/opt/ros/jazzy/lib/octomap_server/octomap_server_node" \
-            --server "octomap_server (source, -O3)=/ws/install/octomap_server/lib/octomap_server/octomap_server_node" \
-            --server "octomap_rs_server, 1 core=/ws/install/octomap_rs_cxx/lib/octomap_rs_cxx/octomap_rs_server@1" \
-            --server "octomap_rs_server, 4 cores=/ws/install/octomap_rs_cxx/lib/octomap_rs_cxx/octomap_rs_server@4" \
+            --server "octomap_server (source, -O3)=/ws/up/install/octomap_server/lib/octomap_server/octomap_server_node" \
+            --server "octomap_rs_server, 1 core=/ws/install/octomap_rs_server/lib/octomap_rs_server/octomap_server_node@1" \
+            --server "octomap_rs_server, 4 cores=/ws/install/octomap_rs_server/lib/octomap_rs_server/octomap_server_node@4" \
             --out ros_bench.json | tee ros_bench.md
           cat ros_bench.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: ros-bench
+          name: ros-bench-${{ matrix.scene }}
           path: ros_bench.*

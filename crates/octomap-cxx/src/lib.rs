@@ -48,6 +48,31 @@ mod ffi {
         extra: u32,
     }
 
+    /// See `octomap_core::LayerRequest`.
+    struct LayerRequest {
+        max_depth: u8,
+        min_z: f64,
+        max_z: f64,
+        occupied: bool,
+        free: bool,
+        grid_min: [u16; 2],
+        grid_width: usize,
+        grid_height: usize,
+    }
+
+    /// Center key and depth of a voxel.
+    struct NodeKey {
+        key: [u16; 3],
+        depth: u8,
+    }
+
+    /// See `octomap_core::MapLayers`.
+    struct MapLayers {
+        occupied: Vec<NodeKey>,
+        free: Vec<NodeKey>,
+        grid: Vec<i8>,
+    }
+
     /// One change-detection record: a finest-level voxel key and whether the voxel was newly created.
     struct ChangedKey {
         key: [u16; 3],
@@ -379,6 +404,16 @@ mod ffi {
             points: &[f32],
             origin: [f32; 3],
             max_range: f64,
+        );
+
+        /// Voxels and 2D map that the ROS `octomap_server` publishes, in one parallel pass.
+        fn map_layers(self: &OcTreeRs, request: &LayerRequest) -> MapLayers;
+        /// Overwrites all leaves in an inclusive key box and refreshes the inner nodes.
+        fn set_leaf_values_bbx(
+            self: &mut OcTreeRs,
+            min_key: [u16; 3],
+            max_key: [u16; 3],
+            log_odds: f32,
         );
 
         // ---- EsdfGridRs ----
@@ -1511,6 +1546,36 @@ impl OcTreeRs {
             vec3(origin),
             max_range,
         );
+    }
+}
+
+impl OcTreeRs {
+    fn map_layers(&self, r: &ffi::LayerRequest) -> ffi::MapLayers {
+        let layers = self.inner.map_layers(&octomap_core::LayerRequest {
+            max_depth: r.max_depth,
+            min_z: r.min_z,
+            max_z: r.max_z,
+            occupied: r.occupied,
+            free: r.free,
+            grid_min: r.grid_min,
+            grid_width: r.grid_width,
+            grid_height: r.grid_height,
+        });
+        let keys = |nodes: Vec<(OcTreeKey, u8)>| {
+            let node = |(key, depth): (OcTreeKey, u8)| ffi::NodeKey { key: key.0, depth };
+            nodes.into_iter().map(node).collect()
+        };
+        ffi::MapLayers {
+            occupied: keys(layers.occupied),
+            free: keys(layers.free),
+            grid: layers.grid,
+        }
+    }
+
+    fn set_leaf_values_bbx(&mut self, min_key: [u16; 3], max_key: [u16; 3], log_odds: f32) {
+        self.inner
+            .set_leaf_values_bbx(OcTreeKey(min_key), OcTreeKey(max_key), log_odds);
+        self.inner.update_inner_occupancy();
     }
 }
 

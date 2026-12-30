@@ -887,6 +887,9 @@ std::size_t align_of() {
 namespace octomap_rs {
   struct LeafInfo;
   struct LeafKey;
+  struct LayerRequest;
+  struct NodeKey;
+  struct MapLayers;
   struct ChangedKey;
   struct OcTreeRs;
   struct ColorOcTreeRs;
@@ -923,6 +926,46 @@ struct LeafKey final {
   using IsRelocatable = ::std::true_type;
 };
 #endif // CXXBRIDGE1_STRUCT_octomap_rs$LeafKey
+
+#ifndef CXXBRIDGE1_STRUCT_octomap_rs$LayerRequest
+#define CXXBRIDGE1_STRUCT_octomap_rs$LayerRequest
+// See `octomap_core::LayerRequest`.
+struct LayerRequest final {
+  ::std::uint8_t max_depth CXX_DEFAULT_VALUE(0);
+  double min_z CXX_DEFAULT_VALUE(0);
+  double max_z CXX_DEFAULT_VALUE(0);
+  bool occupied CXX_DEFAULT_VALUE(false);
+  bool free CXX_DEFAULT_VALUE(false);
+  ::std::array<::std::uint16_t, 2> grid_min;
+  ::std::size_t grid_width CXX_DEFAULT_VALUE(0);
+  ::std::size_t grid_height CXX_DEFAULT_VALUE(0);
+
+  using IsRelocatable = ::std::true_type;
+};
+#endif // CXXBRIDGE1_STRUCT_octomap_rs$LayerRequest
+
+#ifndef CXXBRIDGE1_STRUCT_octomap_rs$NodeKey
+#define CXXBRIDGE1_STRUCT_octomap_rs$NodeKey
+// Center key and depth of a voxel.
+struct NodeKey final {
+  ::std::array<::std::uint16_t, 3> key;
+  ::std::uint8_t depth CXX_DEFAULT_VALUE(0);
+
+  using IsRelocatable = ::std::true_type;
+};
+#endif // CXXBRIDGE1_STRUCT_octomap_rs$NodeKey
+
+#ifndef CXXBRIDGE1_STRUCT_octomap_rs$MapLayers
+#define CXXBRIDGE1_STRUCT_octomap_rs$MapLayers
+// See `octomap_core::MapLayers`.
+struct MapLayers final {
+  ::rust::Vec<::octomap_rs::NodeKey> occupied;
+  ::rust::Vec<::octomap_rs::NodeKey> free;
+  ::rust::Vec<::std::int8_t> grid;
+
+  using IsRelocatable = ::std::true_type;
+};
+#endif // CXXBRIDGE1_STRUCT_octomap_rs$MapLayers
 
 #ifndef CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
 #define CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
@@ -1099,6 +1142,12 @@ struct OcTreeRs final : public ::rust::Opaque {
   // Inserts one scan with the rules of the ROS `octomap_server`: rays to `ground` points only
   // clear space, and clipped rays also clear their last voxel. Flat `[x, y, z, ...]`.
   void insert_scan(::rust::Slice<float const> ground, ::rust::Slice<float const> points, ::std::array<float, 3> origin, double max_range) noexcept;
+
+  // Voxels and 2D map that the ROS `octomap_server` publishes, in one parallel pass.
+  ::octomap_rs::MapLayers map_layers(::octomap_rs::LayerRequest const &request) const noexcept;
+
+  // Overwrites all leaves in an inclusive key box and refreshes the inner nodes.
+  void set_leaf_values_bbx(::std::array<::std::uint16_t, 3> min_key, ::std::array<::std::uint16_t, 3> max_key, float log_odds) noexcept;
 
   ~OcTreeRs() = delete;
 
