@@ -72,7 +72,7 @@ toOctomap(tree, existing_tree);        // or fill an existing octomap::OcTree or
 OcTree fast = fromOctomap(*original);
 ```
 
-All nodes, exact log-odds, resolution and sensor-model parameters are copied. Bounding-box limits and change-detection records are not. Each call copies the whole map. `ColorOcTree` and `OcTreeStamped` have no in-memory converter; use `.ot` files.
+All nodes, exact log-odds, resolution and sensor-model parameters are copied. Bounding-box limits and change-detection records are not. Each call copies the whole map (1.9 s for a map with 33 million nodes), so convert when a library needs it rather than after every scan. `ColorOcTree` and `OcTreeStamped` have no in-memory converter; use `.ot` files.
 
 ### ROS 2: replacing `octomap_server`
 

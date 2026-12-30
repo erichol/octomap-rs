@@ -16,7 +16,7 @@ name = "octomap_cxx"
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
-octomap-core = { path = "../octomap-core", version = "0.1.3", features = ["std", "rayon"] }
+octomap-core = { path = "../octomap-core", version = "0.1.4", features = ["std", "rayon"] }
 cxx.workspace = true
 bytemuck.workspace = true
 glam = { workspace = true, features = ["std"] }

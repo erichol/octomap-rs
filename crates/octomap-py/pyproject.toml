@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "octomap-rs"
-version = "0.1.3"
+version = "0.1.4"
 description = "OctoMap-compatible, cache-linear 3D probabilistic occupancy octree & ESDF engine (Rust + zero-copy NumPy)"
 readme = "README.md"
 requires-python = ">=3.9"

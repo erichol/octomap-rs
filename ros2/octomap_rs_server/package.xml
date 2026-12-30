@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>octomap_rs_server</name>
-  <version>0.1.3</version>
+  <version>0.1.4</version>
   <description>Faster drop-in for the ROS 2 octomap_server node, built on octomap-rs</description>
   <maintainer email="maintainers@octomap-rs.org">octomap-rs contributors</maintainer>
   <license>BSD-3-Clause</license>
