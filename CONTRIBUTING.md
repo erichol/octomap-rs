@@ -3,7 +3,7 @@
 Contributions, bug reports, and real-world robotics benchmarks are welcome!
 
 ## Design Principles
-1. **100% Drop-In Compatibility:** Any change to core occupancy math, 3D DDA, or `.bt`/`.ot` serialization must maintain byte-for-byte parity with upstream C++ OctoMap 1.10 (`cargo test --test golden_master --release`).
+1. **Identical maps and files:** Any change to core occupancy math, 3D DDA, or `.bt`/`.ot` serialization must maintain byte-for-byte parity with upstream C++ OctoMap 1.10 (`cargo test --test golden_master --release`).
 2. **`#![no_std]` + `alloc` Core:** `octomap-core` must continue compiling cleanly with `--no-default-features`.
 3. **Zero Warnings & Hardened Decoders:** All PRs must pass `clippy -D warnings`, `rustfmt`, `tests/hardening.rs`, Python `unittest`, and C++ ASan/UBSan checks.
 

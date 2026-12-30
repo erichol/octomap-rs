@@ -8,7 +8,10 @@
 
 Drop [crates/octomap-cxx](../crates/octomap-cxx) into any CMake or ROS 2 `colcon` workspace (ships with [CMakeLists.txt](../crates/octomap-cxx/CMakeLists.txt), [package.xml](../crates/octomap-cxx/package.xml), [octomap_rs_compat.hpp](../crates/octomap-cxx/include/octomap_rs_compat.hpp), and [octomap_rs_server_node.cpp](../crates/octomap-cxx/src/octomap_rs_server_node.cpp)).
 
-### Drop-in replacement in existing C++ code
+### Using it in existing C++ code
+
+The API is close to OctoMap 1.10 but not identical: `search()` returns a `std::optional` instead of a node pointer, and `updateNode()` returns `bool`.
+
 ```cpp
 #include "octomap_rs_compat.hpp"
 using namespace octomap_rs::compat;
@@ -21,7 +24,7 @@ Pointcloud cloud;
 cloud.push_back(1.0f, 0.0f, 0.5f);
 tree.insertPointCloud(cloud, point3d(0, 0, 0), /*maxrange=*/20.0);
 
-// Queries, raycasting & leaf iteration (same API as OctoMap 1.10)
+// Queries, raycasting & leaf iteration (same method names as OctoMap 1.10)
 if (auto n = tree.search(1.0f, 0.0f, 0.5f)) {
     bool occ = tree.isNodeOccupied(*n);
 }
@@ -46,7 +49,21 @@ tree.writeBinary("map.bt");
 auto ros_bytes = tree.toRosMsgBinary();
 ```
 
-### Drop-in ROS 2 `octomap_rs_server` node
+### Converting to and from `octomap::OcTree`
+
+Libraries built on OctoMap, such as MoveIt, need the original type. `octomap_rs_convert.hpp` converts in memory and also needs upstream OctoMap (headers and `liboctomap`):
+
+```cpp
+#include "octomap_rs_convert.hpp"
+
+std::unique_ptr<octomap::OcTree> original = toOctomap(tree);
+toOctomap(tree, existing_tree);        // or fill an existing octomap::OcTree or derived class
+OcTree fast = fromOctomap(*original);
+```
+
+All nodes, exact log-odds, resolution and sensor-model parameters are copied. Bounding-box limits and change-detection records are not. Each call copies the whole map. `ColorOcTree` and `OcTreeStamped` have no in-memory converter; use `.ot` files.
+
+### ROS 2 `octomap_rs_server` node
 ```bash
 colcon build --packages-select octomap_rs
 ros2 run octomap_rs octomap_rs_server --ros-args -p resolution:=0.05 -p max_range:=20.0

@@ -1,12 +1,12 @@
 # octomap-rs
 
-**OctoMap, rewritten in Rust. On real LiDAR scans it is 4–11× faster on one core and 17–51× faster on eight, and it builds the same maps.**
+**OctoMap, rewritten in Rust. 4–6× faster on one core, 18–29× on eight, on real robot data, and it builds the same maps.** The C++ baseline is single-threaded, which is upstream's default. All numbers are from one Apple M1 Pro; x86 Linux has not been benchmarked yet.
 
-A drop-in replacement for C++ [OctoMap 1.10](https://github.com/OctoMap/octomap) and `dynamicEDT3D`, usable from C++/ROS 2, Python and Rust. It reads and writes byte-identical `.bt`/`.ot` files, and CI checks this against upstream C++ on every commit.
+**Drop-in if your programs exchange maps as `.bt`/`.ot` files or `octomap_msgs`:** the data is the same as from C++ [OctoMap 1.10](https://github.com/OctoMap/octomap). In C++ code, expect small edits; for libraries that need a real `octomap::OcTree`, there is a lossless converter. Usable from C++/ROS 2, Python and Rust. It reads and writes byte-identical `.bt`/`.ot` files, and CI checks this against upstream C++ on every commit.
 
 ![octomap-rs vs C++ OctoMap on ETH Zurich RSL GrandTour ANYmal D](docs/assets/demo_side_by_side.gif)
 
-**Real robot data** (ETH Zurich RSL GrandTour, ANYmal D, 200 Livox scans at 10 Hz, 5 cm): C++ OctoMap needs **288 ms per scan** and would drop **66%** of scans at 10 Hz. `octomap-rs` takes **51 ms on one core** and **10 ms on eight**, drops none, and uses **71% less RAM**. Both build the same map: 32,875,848 nodes.
+**Real robot data** (ETH Zurich RSL GrandTour, ANYmal D, 200 Livox scans at 10 Hz, 5 cm): C++ OctoMap needs **316 ms per scan** and `octomap-rs` takes **53 ms on one core** and **11 ms on eight**, with **61–64% less RAM**. In a simulated 10 Hz subscriber with a one-scan queue, based on these insertion times, C++ drops **68%** of scans at 5 cm and `octomap-rs` drops none. The 68% applies only at 5 cm: at 10 cm, C++ drops 15%. Both build the same map: 32,875,848 nodes.
 
 ![Speedup vs C++ OctoMap 1.10](docs/assets/speedup.svg)
 
@@ -14,9 +14,9 @@ A drop-in replacement for C++ [OctoMap 1.10](https://github.com/OctoMap/octomap)
 
 ## Why use it
 
-- **Faster.** 4–11× faster than C++ OctoMap on real LiDAR scans on a single core, thanks to cache-friendly Morton-coded storage, and 17–51× with all cores. Across the synthetic and robotics scenarios the single-core range is 0.9–17×; small, dense scenes gain the least.
-- **Leaner.** 22–71% lower peak memory when building maps from real LiDAR scans, and about a third of C++'s memory for the 3D ESDF. Ray casting on an already-loaded map uses about the same memory as C++.
-- **Compatible.** The same occupancy math, `.bt`/`.ot` files and ROS 2 `octomap_msgs`, plus a C++ header that mirrors the `octomap::OcTree` API.
+- **Faster.** On real robot data, 4–6× faster than single-threaded C++ OctoMap on one core, thanks to cache-friendly Morton-coded storage, and 18–29× on eight cores. Across the synthetic and robotics scenarios the single-core range is 0.7–17×: small, dense scenes gain little, and flattening a small map to a 2D grid is slower than in C++.
+- **Leaner.** 22–64% lower peak memory when building maps from real LiDAR scans, and less than half of C++'s memory for the 3D ESDF. Ray casting on an already-loaded map uses about the same memory as C++.
+- **Compatible.** The same occupancy math, `.bt`/`.ot` files and ROS 2 `octomap_msgs`, a C++ API close to `octomap::OcTree`, and lossless conversion to and from the original type.
 - **More built in.** A 3D distance field (ESDF) for planners, 2D occupancy grids for Nav2, timestamped trees with decay, and batch ray casting.
 - **Verified.** Byte-for-byte golden-master tests and differential fuzzing against C++ OctoMap, `#![forbid(unsafe_code)]`, and hardened file parsers.
 
@@ -24,7 +24,7 @@ All benchmarks, the method, the comparison with Bonxai, and how to reproduce eve
 
 ## Usage
 
-**C++ / ROS 2**: build `crates/octomap-cxx` (CMake/colcon package) and swap two lines:
+**C++ / ROS 2**: build `crates/octomap-cxx` (CMake/colcon package) and change the include and namespace:
 
 ```diff
 - #include <octomap/OcTree.h>
@@ -32,6 +32,17 @@ All benchmarks, the method, the comparison with Bonxai, and how to reproduce eve
 + #include "octomap_rs_compat.hpp"
 + using namespace octomap_rs::compat;
 ```
+
+Most method names match, but the C++ API is not drop-in: `search()` returns a `std::optional` instead of a node pointer, `updateNode()` returns `bool`, and the types are not `octomap::OcTree`. For libraries that need the original type, such as MoveIt, convert the map:
+
+```cpp
+#include "octomap_rs_convert.hpp"  // also needs upstream OctoMap
+
+std::unique_ptr<octomap::OcTree> original = toOctomap(tree);
+OcTree fast = fromOctomap(*original);
+```
+
+Each conversion copies the whole map (1.9 s for the 33-million-node robot map above), so convert when a library needs it rather than after every scan. The speedups on this page don't include conversion.
 
 **Python**: `pip install octomap-rs`
 
