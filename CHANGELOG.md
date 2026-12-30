@@ -2,11 +2,10 @@
 
 All notable changes to `octomap-rs` are documented in this file.
 
-## [Unreleased]
+## [0.1.2] - 2026-12-30
 
 ### Added
 - `octomap-core`: read-only `OcTree::cast_ray_detailed` (reports occupied hit, first unknown voxel and `RayStatus`) and `OcTree::bbx_occupancy_counts` (finest-resolution occupied/free/unknown counts in a box).
-
 - C++ compat header: `changedKeysBegin()` / `changedKeysEnd()`, `isChangeDetectionEnabled()`, `OcTreeKey`, `KeyBoolMap::const_iterator`, `keyToCoord(key)` and `search(key)`.
 - `octomap_rs_convert.hpp`: lossless in-memory conversion to and from the original `octomap::OcTree` (`toOctomap`, `fromOctomap`).
 - Conversion benchmark, a script that renders the demo GIF from measured times, and raw benchmark output in `benchmarks/results`.
