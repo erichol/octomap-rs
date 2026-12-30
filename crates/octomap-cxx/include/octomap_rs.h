@@ -886,6 +886,7 @@ std::size_t align_of() {
 
 namespace octomap_rs {
   struct LeafInfo;
+  struct ChangedKey;
   struct OcTreeRs;
   struct ColorOcTreeRs;
   struct EsdfGridRs;
@@ -907,6 +908,17 @@ struct LeafInfo final {
   using IsRelocatable = ::std::true_type;
 };
 #endif // CXXBRIDGE1_STRUCT_octomap_rs$LeafInfo
+
+#ifndef CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
+#define CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
+// One change-detection record: a finest-level voxel key and whether the voxel was newly created.
+struct ChangedKey final {
+  ::std::array<::std::uint16_t, 3> key;
+  bool created CXX_DEFAULT_VALUE(false);
+
+  using IsRelocatable = ::std::true_type;
+};
+#endif // CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
 
 #ifndef CXXBRIDGE1_STRUCT_octomap_rs$OcTreeRs
 #define CXXBRIDGE1_STRUCT_octomap_rs$OcTreeRs
@@ -970,6 +982,12 @@ struct OcTreeRs final : public ::rust::Opaque {
 
   // Returns the number of changed keys recorded since the last reset.
   ::std::size_t num_changed_keys() const noexcept;
+
+  // Returns whether change detection is enabled.
+  bool is_change_detection_enabled() const noexcept;
+
+  // Returns all changed keys recorded since the last reset (unordered).
+  ::rust::Vec<::octomap_rs::ChangedKey> collect_changed_keys() const noexcept;
 
   // Clears all recorded changed keys.
   void reset_change_detection() noexcept;
@@ -1167,6 +1185,9 @@ bool set_num_threads(::std::size_t num_threads) noexcept;
 
 // Loads a full-probability `OcTreeRs` from an upstream-compatible `.ot` file.
 ::rust::Box<::octomap_rs::OcTreeRs> read_ot_file(::rust::Str path);
+
+// Decodes a full-probability `octomap_msgs/msg/Octomap.data` payload (`binary = false`).
+::rust::Box<::octomap_rs::OcTreeRs> octree_from_ros_msg_full(double resolution, ::rust::Slice<::std::uint8_t const> data);
 
 // Creates a new empty `OcTreeStampedRs` with temporal decay support.
 ::rust::Box<::octomap_rs::OcTreeStampedRs> new_stamped_octree(double resolution);

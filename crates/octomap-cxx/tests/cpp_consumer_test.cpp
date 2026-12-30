@@ -130,7 +130,7 @@ int main() {
     auto st_loaded = octomap_rs::read_stamped_ot_file("/tmp/octomap_cxx_asan_stamped.ot");
     assert(st_loaded->stamped_size() == st->stamped_size());
 
-    // 6. Drop-in `octomap_rs::compat` wrapper (upstream OctoMap method names)
+    // 6. `octomap_rs::compat` wrapper (upstream OctoMap method names)
     {
         using namespace octomap_rs::compat;
         OcTree ct(0.05);
@@ -140,6 +140,17 @@ int main() {
         ct.enableChangeDetection(true);
         ct.insertPointCloud(pc, point3d(0.0f, 0.0f, 0.0f), 10.0);
         assert(ct.size() > 0 && ct.numChangesDetected() > 0);
+        assert(ct.isChangeDetectionEnabled());
+        std::size_t n_changed = 0;
+        for (KeyBoolMap::const_iterator it = ct.changedKeysBegin(); it != ct.changedKeysEnd(); ++it) {
+            assert(it->second);  // fresh map: every voxel is newly created
+            assert(ct.search(it->first).has_value());
+            ++n_changed;
+        }
+        assert(n_changed == ct.numChangesDetected());
+        ct.resetChangeDetection();
+        ct.insertPointCloud(pc, point3d(0.0f, 0.0f, 0.0f), 10.0);  // same scan: nothing changes
+        assert(ct.numChangesDetected() == 0 && ct.changedKeysBegin() == ct.changedKeysEnd());
         auto node = ct.search(1.0f, 0.0f, 0.2f);
         assert(node.has_value() && ct.isNodeOccupied(*node) && node->getOccupancy() > 0.5f);
         point3d c_hit;

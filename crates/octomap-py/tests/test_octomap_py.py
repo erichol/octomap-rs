@@ -234,6 +234,7 @@ class TestOctoMapPyHardening(unittest.TestCase):
         self.assertEqual(len(origin_xy), 2)
 
         # 3. Change detection
+        t = octomap_rs.OcTree(0.1)  # fresh map: every scanned voxel is new
         t.enable_change_detection(True)
         pts = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5]], dtype=np.float32)
         t.insert_point_cloud(pts, (0.0, 0.0, 0.0), 5.0)
@@ -242,6 +243,8 @@ class TestOctoMapPyHardening(unittest.TestCase):
         self.assertEqual(c_pts.shape[0], t.num_changed_keys())
         self.assertEqual(c_occ.shape[0], t.num_changed_keys())
         t.reset_change_detection()
+        self.assertEqual(t.num_changed_keys(), 0)
+        t.insert_point_cloud(pts, (0.0, 0.0, 0.0), 5.0)  # same scan again: nothing changes
         self.assertEqual(t.num_changed_keys(), 0)
 
         # 4. OcTreeStamped + temporal decay + .ot roundtrip

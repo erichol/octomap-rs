@@ -583,7 +583,12 @@ fn test_esdf_grid2d_change_detection_and_stamped_hardening() {
         })
         .collect();
     tree.insert_point_cloud(&scan, Vec3A::ZERO, 5.0, false, false);
-    assert!(tree.num_changed_keys() > 100);
+    // Counts verified against C++ OctoMap 1.10: most voxels are already known in geb079.bt.
+    assert_eq!(tree.num_changed_keys(), 20);
+    let mut fresh = OcTree::new(0.1);
+    fresh.enable_change_detection(true);
+    fresh.insert_point_cloud(&scan, Vec3A::ZERO, 5.0, false, false);
+    assert_eq!(fresh.num_changed_keys(), 1085);
     tree.reset_change_detection();
     assert_eq!(tree.num_changed_keys(), 0);
 

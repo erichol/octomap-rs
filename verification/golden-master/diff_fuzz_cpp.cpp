@@ -5,11 +5,14 @@
 
 #include <octomap/OcTree.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 template <typename T>
@@ -45,6 +48,8 @@ int main(int argc, char** argv) {
         if (!read_val(in, res) || !read_val(in, num_ops)) return 1;
 
         octomap::OcTree tree(res);
+        // Must match `diff_fuzz.rs`: odd episodes cover the disabled path.
+        tree.enableChangeDetection(ep % 2 == 0);
 
         for (uint32_t op_i = 0; op_i < num_ops; ++op_i) {
             uint8_t opcode = 0;
@@ -155,10 +160,27 @@ int main(int argc, char** argv) {
                     tree.clear();
                     break;
                 }
+                case 13: {
+                    tree.resetChangeDetection();
+                    break;
+                }
                 default:
                     std::cerr << "Unknown opcode " << static_cast<int>(opcode) << "\n";
                     return 2;
             }
+        }
+
+        // Change-detection records, sorted by key
+        std::vector<std::pair<std::array<uint16_t, 3>, bool>> changed;
+        changed.reserve(tree.numChangesDetected());
+        for (auto it = tree.changedKeysBegin(); it != tree.changedKeysEnd(); ++it) {
+            changed.push_back({{it->first[0], it->first[1], it->first[2]}, it->second});
+        }
+        std::sort(changed.begin(), changed.end());
+        write_val(out, static_cast<uint32_t>(changed.size()));
+        for (const auto& c : changed) {
+            for (uint16_t k : c.first) write_val(out, k);
+            write_val(out, static_cast<uint8_t>(c.second ? 1 : 0));
         }
 
         // Finalize any trailing lazy_eval=true operations per OctoMap's API contract

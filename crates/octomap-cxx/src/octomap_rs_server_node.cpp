@@ -1,4 +1,4 @@
-// Drop-in ROS 2 `octomap_rs_server` node powered by `octomap-rs` (`octomap_rs_compat.hpp`).
+// ROS 2 `octomap_rs_server` node powered by `octomap-rs` (`octomap_rs_compat.hpp`).
 //
 // Subscribes to `cloud_in` (`sensor_msgs/msg/PointCloud2`) and publishes the exact standard
 // `octomap_server` topics:

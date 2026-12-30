@@ -36,6 +36,12 @@ mod ffi {
         depth: u8,
     }
 
+    /// One change-detection record: a finest-level voxel key and whether the voxel was newly created.
+    struct ChangedKey {
+        key: [u16; 3],
+        created: bool,
+    }
+
     extern "Rust" {
         type OcTreeRs;
         type ColorOcTreeRs;
@@ -60,6 +66,9 @@ mod ffi {
 
         /// Loads a full-probability `OcTreeRs` from an upstream-compatible `.ot` file.
         fn read_ot_file(path: &str) -> Result<Box<OcTreeRs>>;
+
+        /// Decodes a full-probability `octomap_msgs/msg/Octomap.data` payload (`binary = false`).
+        fn octree_from_ros_msg_full(resolution: f64, data: &[u8]) -> Result<Box<OcTreeRs>>;
 
         /// Inserts a flat `[x0, y0, z0, x1, y1, z1, ...]` point cloud from `(ox, oy, oz)`.
         fn insert_point_cloud(
@@ -157,6 +166,12 @@ mod ffi {
 
         /// Returns the number of changed keys recorded since the last reset.
         fn num_changed_keys(self: &OcTreeRs) -> usize;
+
+        /// Returns whether change detection is enabled.
+        fn is_change_detection_enabled(self: &OcTreeRs) -> bool;
+
+        /// Returns all changed keys recorded since the last reset (unordered).
+        fn collect_changed_keys(self: &OcTreeRs) -> Vec<ChangedKey>;
 
         /// Clears all recorded changed keys.
         fn reset_change_detection(self: &mut OcTreeRs);
@@ -484,6 +499,11 @@ fn read_ot_file(path: &str) -> Result<Box<OcTreeRs>, String> {
     Ok(Box::new(OcTreeRs { inner }))
 }
 
+fn octree_from_ros_msg_full(resolution: f64, data: &[u8]) -> Result<Box<OcTreeRs>, String> {
+    let inner = OcTree::from_ros_msg_full(resolution, data).map_err(|e| e.to_string())?;
+    Ok(Box::new(OcTreeRs { inner }))
+}
+
 fn new_color_octree(resolution: f64) -> Result<Box<ColorOcTreeRs>, String> {
     validate_resolution(resolution)?;
     Ok(Box::new(ColorOcTreeRs {
@@ -659,6 +679,18 @@ impl OcTreeRs {
 
     fn num_changed_keys(&self) -> usize {
         self.inner.num_changed_keys()
+    }
+
+    fn is_change_detection_enabled(&self) -> bool {
+        self.inner.is_change_detection_enabled()
+    }
+
+    fn collect_changed_keys(&self) -> Vec<ffi::ChangedKey> {
+        self.inner
+            .changed_keys()
+            .iter()
+            .map(|(k, &created)| ffi::ChangedKey { key: k.0, created })
+            .collect()
     }
 
     fn reset_change_detection(&mut self) {

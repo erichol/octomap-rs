@@ -389,9 +389,10 @@ impl OcTree {
         }
     }
 
+    /// Removes all nodes. Like upstream, recorded changes are kept until
+    /// [`Self::reset_change_detection`].
     pub fn clear(&mut self) {
         self.storage.clear();
-        self.changed_keys.clear();
     }
 
     /// Enables or disables incremental change detection (matching upstream
@@ -406,8 +407,12 @@ impl OcTree {
         self.change_detection_enabled
     }
 
-    /// Returns the map of changed depth-16 keys `(key -> is_occupied)` recorded since the last
-    /// [`Self::reset_change_detection`] call.
+    /// Returns the depth-16 keys changed since the last [`Self::reset_change_detection`] call,
+    /// with the same contents as upstream `changedKeysBegin()..changedKeysEnd()`.
+    ///
+    /// The value is `true` if the voxel was newly created and `false` if an existing voxel switched
+    /// between free and occupied. Voxels that switch back are removed again, and updates that leave
+    /// the occupancy state unchanged are not recorded. Use [`Self::search_key`] for the current state.
     #[inline]
     pub fn changed_keys(&self) -> &HashMap<OcTreeKey, bool, FxBuildHasher> {
         &self.changed_keys
@@ -422,6 +427,55 @@ impl OcTree {
     /// Clears all accumulated change-detection records.
     pub fn reset_change_detection(&mut self) {
         self.changed_keys.clear();
+    }
+
+    /// Occupancy state of the voxel at `key`, or `None` if it is unknown.
+    #[inline]
+    fn occupancy_state(&self, key: OcTreeKey) -> Option<bool> {
+        self.storage
+            .search(key, TREE_DEPTH)
+            .map(|(_, n)| self.is_node_occupied(&n))
+    }
+
+    /// Records one voxel update with the rules of upstream `updateNodeRecurs`.
+    fn record_change(&mut self, key: OcTreeKey, before: Option<bool>, after: bool) {
+        match before {
+            None => {
+                self.changed_keys.entry(key).or_insert(true);
+            }
+            Some(b) if b != after => match self.changed_keys.get(&key) {
+                None => {
+                    self.changed_keys.insert(key, false);
+                }
+                Some(false) => {
+                    self.changed_keys.remove(&key);
+                }
+                Some(true) => {}
+            },
+            Some(_) => {}
+        }
+    }
+
+    /// Unique voxels touched by a scan with their occupancy state before the scan is applied.
+    fn snapshot_states(&self, mut keys: Vec<MortonKey>) -> Vec<(OcTreeKey, Option<bool>)> {
+        radix_sort_and_dedup(&mut keys, &mut Vec::new());
+        let state = |mk: &MortonKey| {
+            let k = mk.to_key();
+            (k, self.occupancy_state(k))
+        };
+        #[cfg(feature = "rayon")]
+        if keys.len() >= 1024 && rayon::current_num_threads() > 1 {
+            return keys.par_iter().map(state).collect();
+        }
+        keys.iter().map(state).collect()
+    }
+
+    fn record_scan_changes(&mut self, before: Vec<(OcTreeKey, Option<bool>)>) {
+        for (key, state) in before {
+            if let Some(after) = self.occupancy_state(key) {
+                self.record_change(key, state, after);
+            }
+        }
     }
 
     #[inline(always)]
@@ -545,6 +599,9 @@ impl OcTree {
         } else {
             self.prob_miss_log
         };
+        let before = self
+            .change_detection_enabled
+            .then(|| self.occupancy_state(key));
         let node = self.storage.update_node_delta(
             key,
             delta,
@@ -552,8 +609,8 @@ impl OcTree {
             self.clamping_thres_max,
             lazy_eval,
         );
-        if self.change_detection_enabled {
-            self.changed_keys.insert(key, self.is_node_occupied(&node));
+        if let Some(before) = before {
+            self.record_change(key, before, self.is_node_occupied(&node));
         }
         node
     }
@@ -570,6 +627,9 @@ impl OcTree {
         } else {
             log_odds_update
         };
+        let before = self
+            .change_detection_enabled
+            .then(|| self.occupancy_state(key));
         let node = self.storage.update_node_delta(
             key,
             delta,
@@ -577,8 +637,8 @@ impl OcTree {
             self.clamping_thres_max,
             lazy_eval,
         );
-        if self.change_detection_enabled {
-            self.changed_keys.insert(key, self.is_node_occupied(&node));
+        if let Some(before) = before {
+            self.record_change(key, before, self.is_node_occupied(&node));
         }
         node
     }
@@ -617,6 +677,9 @@ impl OcTree {
         } else {
             log_odds_value
         };
+        let before = self
+            .change_detection_enabled
+            .then(|| self.occupancy_state(key));
         let node = self.storage.set_node_value(
             key,
             val,
@@ -624,8 +687,8 @@ impl OcTree {
             self.clamping_thres_max,
             lazy_eval,
         );
-        if self.change_detection_enabled {
-            self.changed_keys.insert(key, self.is_node_occupied(&node));
+        if let Some(before) = before {
+            self.record_change(key, before, self.is_node_occupied(&node));
         }
         node
     }
@@ -1268,6 +1331,11 @@ impl OcTree {
             }
         }
 
+        let before = self.change_detection_enabled.then(|| {
+            let buckets = self.free_buckets.iter().chain(self.hit_buckets.iter());
+            self.snapshot_states(buckets.flatten().copied().collect())
+        });
+
         self.storage.apply_sharded_scan(
             &mut self.free_buckets,
             &mut self.hit_buckets,
@@ -1279,16 +1347,8 @@ impl OcTree {
             false,
         );
 
-        if self.change_detection_enabled {
-            let thres = self.occ_prob_thres_log;
-            for bucket in self.free_buckets.iter().chain(self.hit_buckets.iter()) {
-                for &mk in bucket {
-                    let k = mk.to_key();
-                    if let Some((_, n)) = self.storage.search(k, TREE_DEPTH) {
-                        self.changed_keys.insert(k, n.log_odds >= thres);
-                    }
-                }
-            }
+        if let Some(before) = before {
+            self.record_scan_changes(before);
         }
     }
 
@@ -1355,6 +1415,13 @@ impl OcTree {
             )
             .collect();
 
+        let before = self.change_detection_enabled.then(|| {
+            let keys = chunks
+                .iter()
+                .flat_map(|c| c.free_data.iter().chain(&c.hit_data));
+            self.snapshot_states(keys.copied().collect())
+        });
+
         // Phase 2: All 64 shards pull their own slices directly in parallel, then run radix sort +
         // streaming OctetBlock updates + depths 15..11 pruning completely lock-free!
         self.storage.apply_partitioned_chunks(
@@ -1367,16 +1434,8 @@ impl OcTree {
             true,
         );
 
-        if self.change_detection_enabled {
-            let thres = self.occ_prob_thres_log;
-            for chunk in &chunks {
-                for &mk in chunk.free_data.iter().chain(chunk.hit_data.iter()) {
-                    let k = mk.to_key();
-                    if let Some((_, n)) = self.storage.search(k, TREE_DEPTH) {
-                        self.changed_keys.insert(k, n.log_odds >= thres);
-                    }
-                }
-            }
+        if let Some(before) = before {
+            self.record_scan_changes(before);
         }
     }
 
@@ -1497,6 +1556,35 @@ mod tests {
         assert!((tree.occupancy_thres_log() - 0.0).abs() < 1e-6);
         assert!((tree.clamping_thres_min_log() - (-2.0000248)).abs() < 1e-4);
         assert!((tree.clamping_thres_max_log() - 3.5110226).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_change_detection_matches_upstream_rules() {
+        let mut t = OcTree::new(0.1);
+        t.enable_change_detection(true);
+        let k = OcTreeKey::new(32770, 32770, 32770);
+
+        t.update_node(k, true, false);
+        assert_eq!(t.changed_keys().get(&k), Some(&true)); // newly created
+        t.reset_change_detection();
+
+        t.update_node(k, true, false); // still occupied
+        assert_eq!(t.num_changed_keys(), 0);
+        t.set_node_value(k, -1.0, false); // occupied -> free
+        assert_eq!(t.changed_keys().get(&k), Some(&false));
+        t.set_node_value(k, 1.0, false); // and back again
+        assert_eq!(t.num_changed_keys(), 0);
+
+        // Repeating a scan (serial or parallel) changes nothing.
+        let pts: Vec<Vec3A> = (0..400)
+            .map(|i| Vec3A::new(2.0, i as f32 * 0.01 - 2.0, 0.5))
+            .collect();
+        t.insert_point_cloud(&pts, Vec3A::ZERO, -1.0, false, false);
+        assert!(t.num_changed_keys() > 100);
+        t.reset_change_detection();
+        t.insert_point_cloud(&pts, Vec3A::ZERO, -1.0, false, false);
+        t.insert_point_cloud_single_thread(&pts, Vec3A::ZERO, -1.0, false, false);
+        assert_eq!(t.num_changed_keys(), 0);
     }
 
     #[test]

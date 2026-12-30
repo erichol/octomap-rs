@@ -7,6 +7,19 @@ All notable changes to `octomap-rs` are documented in this file.
 ### Added
 - `octomap-core`: read-only `OcTree::cast_ray_detailed` (reports occupied hit, first unknown voxel and `RayStatus`) and `OcTree::bbx_occupancy_counts` (finest-resolution occupied/free/unknown counts in a box).
 
+- C++ compat header: `changedKeysBegin()` / `changedKeysEnd()`, `isChangeDetectionEnabled()`, `OcTreeKey`, `KeyBoolMap::const_iterator`, `keyToCoord(key)` and `search(key)`.
+- `octomap_rs_convert.hpp`: lossless in-memory conversion to and from the original `octomap::OcTree` (`toOctomap`, `fromOctomap`).
+- Conversion benchmark, a script that renders the demo GIF from measured times, and raw benchmark output in `benchmarks/results`.
+
+### Fixed
+- Change detection now records the same voxels as C++ OctoMap: only newly created voxels and voxels that switch between free and occupied, and a voxel that switches back is removed again. Before, every touched voxel was recorded. The differential fuzzer now compares this list with C++.
+
+### Changed
+- **Behavior change:** the `bool` in Rust `OcTree::changed_keys()` is now upstream's "newly created" flag, not the occupancy state (use `search_key` for that). Python `changed_keys_coords()` still returns the current occupancy.
+- Docs now limit "drop-in" to map files and ROS messages, and list how the C++ API differs from OctoMap.
+- All benchmarks re-measured, with clearer names and descriptions.
+- `OcTree::clear()` keeps recorded changes until `reset_change_detection()`, as in C++.
+
 ## [0.1.1] - 2026-12-23
 
 ### Fixed

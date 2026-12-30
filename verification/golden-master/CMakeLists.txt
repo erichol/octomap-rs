@@ -69,3 +69,12 @@ if(BONXAI_DIR)
     target_link_libraries(bench_vs_bonxai PRIVATE Eigen3::Eigen)
     target_link_libraries(bench_vs_bonxai PRIVATE octomap_ref)
 endif()
+
+# Optional: conversion benchmark (needs `cargo build --release -p octomap-cxx` first).
+set(OCTOMAP_CXX_LIB "" CACHE FILEPATH "Path to liboctomap_cxx.a (optional)")
+if(OCTOMAP_CXX_LIB)
+    find_package(Threads REQUIRED)
+    add_executable(bench_convert ${BENCH}/bench_convert.cpp)
+    target_include_directories(bench_convert PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../crates/octomap-cxx/include)
+    target_link_libraries(bench_convert PRIVATE ${OCTOMAP_CXX_LIB} octomap_ref Threads::Threads ${CMAKE_DL_LIBS})
+endif()

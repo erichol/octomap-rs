@@ -586,7 +586,8 @@ impl PyOcTree {
         self.inner.reset_change_detection();
     }
 
-    /// Returns `(centers[K, 3]: float32, occupied[K]: bool)` for all voxels changed since reset.
+    /// Returns `(centers[K, 3]: float32, occupied[K]: bool)` for all voxels that were created or
+    /// switched between free and occupied since reset. `occupied` is the current state.
     fn changed_keys_coords<'py>(
         &self,
         py: Python<'py>,
@@ -594,12 +595,13 @@ impl PyOcTree {
         let n = self.inner.num_changed_keys();
         let mut coords = Vec::with_capacity(n * 3);
         let mut occ = Vec::with_capacity(n);
-        for (&k, &is_occ) in self.inner.changed_keys() {
+        for &k in self.inner.changed_keys().keys() {
             let c = self.inner.key_to_coord(k);
             coords.push(c.x);
             coords.push(c.y);
             coords.push(c.z);
-            occ.push(is_occ);
+            let node = self.inner.search_key(k, 16);
+            occ.push(node.is_some_and(|n| self.inner.is_node_occupied(&n)));
         }
         let arr = Array2::from_shape_vec((n, 3), coords)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;

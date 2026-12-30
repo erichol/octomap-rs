@@ -73,11 +73,21 @@ jobs:
       - name: Verify 100% byte-for-byte parity with C++ OctoMap 1.10
         run: cargo test --test golden_master --release -- --nocapture
 
+      - name: Test conversion to and from upstream octomap::OcTree
+        run: |
+          cargo build --release -p octomap-cxx
+          c++ -O2 -std=c++17 -ffp-contract=off \
+            -Icrates/octomap-cxx/include -I/tmp/octomap-cpp/octomap/include \
+            crates/octomap-cxx/tests/convert_test.cpp \
+            target/release/liboctomap_cxx.a verification/golden-master/build/liboctomap_ref.a \
+            -lpthread -ldl -lm -o /tmp/convert_test
+          /tmp/convert_test
+
       - name: Run 1,000-episode live stateful C++ vs Rust differential fuzzer
         run: cargo run --release --example diff_fuzz -- 1000
 
   python-and-cxx-asan:
-    name: Python Bindings & C++17 ASan/UBSan Drop-In Compat
+    name: Python Bindings & C++17 ASan/UBSan Compat
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

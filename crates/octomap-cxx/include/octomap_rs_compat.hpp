@@ -1,7 +1,11 @@
 #pragma once
-// Drop-in C++17 compatibility wrapper around `octomap_rs.h` mirroring upstream
+// C++17 wrapper around `octomap_rs.h` with an API close to upstream
 // `octomap::OcTree`, `octomap::ColorOcTree`, `octomap::OcTreeStamped`, `octomap::Pointcloud`,
 // `octomap::point3d`, and `EsdfGrid` method names for effortless migration from C++ OctoMap 1.10.
+//
+// These are separate types, not `octomap::OcTree`: `search()` returns a `std::optional` value instead
+// of a node pointer, and `updateNode()` returns `bool`. For libraries that need the original type,
+// convert with `octomap_rs_convert.hpp`.
 //
 // Usage:
 //   #include "octomap_rs_compat.hpp"
@@ -21,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <list>
 #include <memory>
 #include <optional>
@@ -41,7 +46,7 @@ inline std::size_t currentNumThreads() noexcept {
     return ::octomap_rs::current_num_threads();
 }
 
-/// Drop-in 3D point/vector type matching `octomap::point3d` / `octomath::Vector3`.
+/// 3D point/vector type matching `octomap::point3d` / `octomath::Vector3`.
 struct point3d {
     float data[3];
 
@@ -61,7 +66,63 @@ struct point3d {
     constexpr std::array<float, 3> to_array() const noexcept { return {data[0], data[1], data[2]}; }
 };
 
-/// Drop-in flat point cloud container matching `octomap::Pointcloud` (zero-copy to Rust).
+/// Voxel key matching `octomap::OcTreeKey`.
+struct OcTreeKey {
+    std::uint16_t k[3] = {0, 0, 0};
+
+    constexpr OcTreeKey() noexcept = default;
+    constexpr OcTreeKey(std::uint16_t a, std::uint16_t b, std::uint16_t c) noexcept : k{a, b, c} {}
+
+    constexpr const std::uint16_t& operator[](unsigned int i) const noexcept { return k[i]; }
+    constexpr std::uint16_t& operator[](unsigned int i) noexcept { return k[i]; }
+    constexpr bool operator==(const OcTreeKey& o) const noexcept {
+        return k[0] == o.k[0] && k[1] == o.k[1] && k[2] == o.k[2];
+    }
+    constexpr bool operator!=(const OcTreeKey& o) const noexcept { return !(*this == o); }
+};
+
+/// Read-only stand-in for `octomap::KeyBoolMap`, used to iterate over changed voxels.
+struct KeyBoolMap {
+    /// Iterates over a snapshot taken by `changedKeysBegin()`; later map updates do not affect it.
+    class const_iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = std::pair<const OcTreeKey, bool>;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const value_type*;
+        using reference = const value_type&;
+
+        const_iterator() noexcept = default;
+        explicit const_iterator(std::vector<value_type> items)
+            : items_(std::make_shared<const std::vector<value_type>>(std::move(items))) {}
+
+        reference operator*() const noexcept { return (*items_)[idx_]; }
+        pointer operator->() const noexcept { return &(*items_)[idx_]; }
+        const_iterator& operator++() noexcept {
+            ++idx_;
+            return *this;
+        }
+        const_iterator operator++(int) noexcept {
+            const_iterator copy(*this);
+            ++idx_;
+            return copy;
+        }
+        bool operator==(const const_iterator& o) const noexcept {
+            if (is_end() || o.is_end()) return is_end() == o.is_end();
+            return items_ == o.items_ && idx_ == o.idx_;
+        }
+        bool operator!=(const const_iterator& o) const noexcept { return !(*this == o); }
+
+    private:
+        bool is_end() const noexcept { return !items_ || idx_ >= items_->size(); }
+
+        std::shared_ptr<const std::vector<value_type>> items_;
+        std::size_t idx_ = 0;
+    };
+    using iterator = const_iterator;
+};
+
+/// Flat point cloud container matching `octomap::Pointcloud` (zero-copy to Rust).
 class Pointcloud {
 public:
     void reserve(std::size_t n) { xyz_.reserve(n * 3); }
@@ -126,7 +187,7 @@ struct OccupancyGrid2D {
     std::vector<std::int8_t> data;
 };
 
-/// Drop-in exact parallel 3D Euclidean Distance Field (replaces `DynamicEDTOctomap`).
+/// Exact parallel 3D Euclidean Distance Field (replaces `DynamicEDTOctomap`).
 class EsdfGrid {
 public:
     explicit EsdfGrid(rust::Box<EsdfGridRs> inner) noexcept : inner_(std::move(inner)) {}
@@ -155,7 +216,7 @@ private:
     rust::Box<EsdfGridRs> inner_;
 };
 
-/// Drop-in replacement for `octomap::OcTree` backed by lock-free 64-shard `octomap-rs`.
+/// Counterpart of `octomap::OcTree` backed by lock-free 64-shard `octomap-rs`.
 class OcTree {
 public:
     explicit OcTree(double resolution) : inner_(new_octree(resolution)) {}
@@ -214,6 +275,19 @@ public:
 
     std::optional<OcTreeNode> search(float x, float y, float z) const noexcept {
         return search(point3d(x, y, z));
+    }
+
+    std::optional<OcTreeNode> search(const OcTreeKey& key) const noexcept {
+        return search(keyToCoord(key));
+    }
+
+    /// Center of the finest-level voxel at `key`.
+    point3d keyToCoord(const OcTreeKey& key) const noexcept {
+        const double res = inner_->resolution();
+        const auto axis = [res](std::uint16_t k) {
+            return static_cast<float>((static_cast<double>(k) - 32768.0 + 0.5) * res);
+        };
+        return point3d(axis(key[0]), axis(key[1]), axis(key[2]));
     }
 
     bool isNodeOccupied(const OcTreeNode& node) const noexcept {
@@ -357,7 +431,7 @@ public:
         }
     }
 
-    // ---- Drop-In Leaf Iterators (begin_leafs / begin_leafs_bbx) ----
+    // ---- Leaf Iterators (begin_leafs / begin_leafs_bbx) ----
 
     class leaf_iterator {
     public:
@@ -454,6 +528,18 @@ public:
     void clear() noexcept { inner_->clear(); }
 
     void enableChangeDetection(bool enable) noexcept { inner_->enable_change_detection(enable); }
+    bool isChangeDetectionEnabled() const noexcept { return inner_->is_change_detection_enabled(); }
+    /// Iterates over `(key, newly_created)` for voxels changed since the last reset.
+    KeyBoolMap::const_iterator changedKeysBegin() const {
+        const auto raw = inner_->collect_changed_keys();
+        std::vector<KeyBoolMap::const_iterator::value_type> items;
+        items.reserve(raw.size());
+        for (const auto& c : raw) {
+            items.emplace_back(OcTreeKey(c.key[0], c.key[1], c.key[2]), c.created);
+        }
+        return KeyBoolMap::const_iterator(std::move(items));
+    }
+    KeyBoolMap::const_iterator changedKeysEnd() const noexcept { return {}; }
     std::size_t numChangesDetected() const noexcept { return inner_->num_changed_keys(); }
     void resetChangeDetection() noexcept { inner_->reset_change_detection(); }
 
@@ -525,7 +611,7 @@ private:
     rust::Box<OcTreeRs> inner_;
 };
 
-/// Drop-in replacement for `octomap::ColorOcTree`.
+/// Counterpart of `octomap::ColorOcTree`.
 class ColorOcTree {
 public:
     explicit ColorOcTree(double resolution) : inner_(new_color_octree(resolution)) {}
@@ -598,7 +684,7 @@ private:
     rust::Box<ColorOcTreeRs> inner_;
 };
 
-/// Drop-in replacement for `octomap::OcTreeStamped` with fast temporal ghost-obstacle decay.
+/// Counterpart of `octomap::OcTreeStamped` with fast temporal ghost-obstacle decay.
 class OcTreeStamped {
 public:
     explicit OcTreeStamped(double resolution) : inner_(new_stamped_octree(resolution)) {}

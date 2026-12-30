@@ -9,6 +9,7 @@
 //!   - every `search()` (found flag, log-odds within IEEE-754 eps, occupied bit)
 //!   - every `cast_ray()` (hit flag & exact voxel center)
 //!   - full `.ot` and `.bt` binary files (byte-for-byte!)
+//!   - the change-detection list (keys and `newly created` flags) on every even episode
 //!
 //! Usage:
 //!   cargo run --release --example diff_fuzz -- [num_episodes] [seed]
@@ -120,7 +121,8 @@ fn generate_episodes(num_episodes: u32, seed: u64) -> Vec<u8> {
                 86..=89 => 9,  // ToMaxLikelihood
                 90..=93 => 10, // SetParams
                 94..=97 => 11, // SetBbxLimit
-                _ => 12,       // Clear
+                98 => 12,      // Clear
+                _ => 13,       // ResetChangeDetection
             };
             write_u8(&mut buf, opcode);
 
@@ -196,7 +198,7 @@ fn generate_episodes(num_episodes: u32, seed: u64) -> Vec<u8> {
                         write_f32(&mut buf, rng.grid_coord(res, half));
                     }
                 }
-                6..=9 | 12 => {}
+                6..=9 | 12 | 13 => {}
                 10 => {
                     write_f64(&mut buf, 0.55 + rng.range_f32(0.0, 0.35) as f64);
                     write_f64(&mut buf, 0.15 + rng.range_f32(0.0, 0.30) as f64);
@@ -293,6 +295,7 @@ fn main() {
     let mut total_ops = 0u64;
     let mut total_searches = 0u64;
     let mut total_casts = 0u64;
+    let mut total_changed = 0u64;
     let mut exact_ot_matches = 0u32;
     let mut exact_bt_matches = 0u32;
     let mut mismatches = 0u64;
@@ -303,6 +306,8 @@ fn main() {
         total_ops += num_ops as u64;
 
         let mut tree = OcTree::new(res);
+        // Must match `diff_fuzz_cpp.cpp`: odd episodes cover the disabled path.
+        tree.enable_change_detection(ep % 2 == 0);
         let mut op_log: Vec<String> = Vec::new();
 
         for _ in 0..num_ops {
@@ -428,8 +433,38 @@ fn main() {
                     op_log.push("Clear".into());
                     tree.clear();
                 }
+                13 => {
+                    op_log.push("ResetChangeDetection".into());
+                    tree.reset_change_detection();
+                }
                 _ => unreachable!(),
             }
+        }
+
+        // Compare change-detection records
+        let n_changed = read_u32(&mut cpp_r);
+        let cpp_changed: Vec<([u16; 3], bool)> = (0..n_changed)
+            .map(|_| {
+                let k = core::array::from_fn(|_| {
+                    let mut b = [0u8; 2];
+                    cpp_r.read_exact(&mut b).unwrap();
+                    u16::from_le_bytes(b)
+                });
+                (k, read_u8(&mut cpp_r) != 0)
+            })
+            .collect();
+        let mut rs_changed: Vec<([u16; 3], bool)> =
+            tree.changed_keys().iter().map(|(k, &c)| (k.0, c)).collect();
+        rs_changed.sort_unstable();
+        total_changed += cpp_changed.len() as u64;
+        if rs_changed != cpp_changed {
+            let first = rs_changed.iter().zip(&cpp_changed).find(|(a, b)| a != b);
+            eprintln!(
+                "[EP {ep}] CHANGED KEYS MISMATCH: rust={} vs cpp={} first_diff={first:?}\n  ops={op_log:?}",
+                rs_changed.len(),
+                cpp_changed.len()
+            );
+            mismatches += 1;
         }
 
         // Finalize any trailing lazy_eval=true operations per OctoMap's API contract
@@ -582,7 +617,7 @@ fn main() {
     let _ = fs::remove_file(&cpp_out_path);
 
     println!(
-        "DIFF_FUZZ_PASS: {n_ep} stateful episodes | {total_ops} random ops | {total_searches} searches | {total_casts} castRay | .ot exact={exact_ot_matches}/{n_ep} | .bt exact={exact_bt_matches}/{n_ep} | elapsed={:.2}s",
+        "DIFF_FUZZ_PASS: {n_ep} stateful episodes | {total_ops} random ops | {total_searches} searches | {total_casts} castRay | {total_changed} changed keys | .ot exact={exact_ot_matches}/{n_ep} | .bt exact={exact_bt_matches}/{n_ep} | elapsed={:.2}s",
         t0.elapsed().as_secs_f64()
     );
     assert_eq!(mismatches, 0);

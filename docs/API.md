@@ -74,7 +74,7 @@ tree.write_bt("map.bt")                                          # opens in octo
 | `EsdfGrid.query_batch(points)`, `query_gradient_batch(points)` | The same for many points | — |
 | `EsdfGrid.to_numpy()` | The whole field as a `Z×Y×X` array | — |
 | `to_occupancy_grid_2d(z_min, z_max, min_xy=None, max_xy=None)` | 2D map for Nav2: `-1` unknown, `0` free, `100` occupied. Python returns `(grid, origin_xy, resolution)` | the `octomap_server` projection |
-| `enable_change_detection(True)`, `changed_keys_coords()`, `reset_change_detection()` | Which voxels changed since the last reset | `enableChangeDetection`, `changedKeysBegin` |
+| `enable_change_detection(True)`, `changed_keys_coords()`, `reset_change_detection()` | Voxels created or switched between free and occupied since the last reset, with their current state. Rust `changed_keys()` returns the C++ `newly created` flag instead | `enableChangeDetection`, `changedKeysBegin` |
 
 ## Maintenance and parameters
 
