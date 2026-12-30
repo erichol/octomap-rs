@@ -2,7 +2,7 @@
 
 All notable changes to `octomap-rs` are documented in this file.
 
-## [Unreleased]
+## [0.1.3] - 2026-12-30
 
 ### Added
 - C++: the everyday OctoMap API for `OcTree`, `ColorOcTree` and `OcTreeStamped`: key-based functions (`coordToKey`, `keyToCoord`, `computeRayKeys`, `KeySet`, …), iterators with keys and a maximum depth, `point3d`/`Quaternion`/`pose6d` math, inserting with a sensor pose, `getRayIntersection`, copies, streams, and `OcTree(filename)`. CI runs the same test code against C++ OctoMap and compares every result.
