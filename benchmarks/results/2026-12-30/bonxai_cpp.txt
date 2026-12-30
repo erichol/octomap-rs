@@ -1,0 +1,6 @@
+=== C++ OctoMap 1.10 vs C++ Bonxai (1-core vs 1-core, -O3) ===
+COMPARE freiburg_scan_0.05m pts=88206 octomap_1c_dfalse=2890.086 octomap_1c_dtrue=2682.163 bonxai_1c_exact=103.515 bonxai_1c_approx=87.581 octomap_q200k=5.362 bonxai_q200k=2.211 octo_mem_mib=99.735 bonxai_mem_mib=39.214 sink=100000
+COMPARE freiburg_scan_0.02m pts=88206 octomap_1c_dfalse=17008.139 octomap_1c_dtrue=16814.248 bonxai_1c_exact=405.474 bonxai_1c_approx=331.129 octomap_q200k=11.331 bonxai_q200k=2.552 octo_mem_mib=790.243 bonxai_mem_mib=489.456 sink=100000
+COMPARE outdoor_131k_0.10m pts=131072 octomap_1c_dfalse=10035.749 octomap_1c_dtrue=10101.994 bonxai_1c_exact=367.796 bonxai_1c_approx=302.694 octomap_q200k=7.329 bonxai_q200k=1.628 octo_mem_mib=582.293 bonxai_mem_mib=234.212 sink=94840
+COMPARE office_80k_0.05m pts=80000 octomap_1c_dfalse=2220.004 octomap_1c_dtrue=2709.283 bonxai_1c_exact=99.251 bonxai_1c_approx=89.959 octomap_q200k=6.616 bonxai_q200k=1.869 octo_mem_mib=121.054 bonxai_mem_mib=51.194 sink=100000
+COMPARE tabletop_100k_0.01m pts=100000 octomap_1c_dfalse=552.599 octomap_1c_dtrue=206.844 bonxai_1c_exact=22.128 bonxai_1c_approx=19.334 octomap_q200k=2.872 bonxai_q200k=1.660 octo_mem_mib=2.297 bonxai_mem_mib=2.367 sink=100000

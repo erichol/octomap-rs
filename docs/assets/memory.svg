@@ -1,53 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="444" viewBox="0 0 900 444" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">
 <rect width="900" height="444" rx="8" fill="#191919"/>
 <text x="24" y="36" fill="#efefef" font-size="16">Peak memory</text>
-<text x="24" y="58" fill="#9c9c9c">lower is better · OS peak RSS, each workload in its own process</text>
+<text x="24" y="58" fill="#9c9c9c">RAM used by the whole process, shorter bar is better · Apple M1 Pro</text>
 <rect x="200" y="68" width="10" height="10" rx="2" fill="#6e6e6e"/>
-<text x="216" y="77" fill="#9c9c9c">C++ OctoMap</text>
+<text x="216" y="77" fill="#9c9c9c">C++ OctoMap · 1 core</text>
 <rect x="390" y="68" width="10" height="10" rx="2" fill="#338ced"/>
 <text x="406" y="77" fill="#9c9c9c">octomap-rs · 1 core</text>
 <rect x="580" y="68" width="10" height="10" rx="2" fill="#e76624"/>
 <text x="596" y="77" fill="#9c9c9c">octomap-rs · 8 cores</text>
-<text x="24" y="114.0" fill="#efefef" font-size="13">GrandTour LiDAR 5 cm</text>
+<text x="24" y="114.0" fill="#efefef" font-size="13">Robot LiDAR, 5 cm</text>
 <path d="M200.0,92.0 h557.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-557.0 z" fill="#6e6e6e"/>
-<text x="768.0" y="101" fill="#9c9c9c">2,304 MiB</text>
-<path d="M200.0,105.0 h161.2 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-161.2 z" fill="#338ced"/>
-<text x="372.2" y="114" fill="#efefef">676 MiB  (-71%)</text>
-<path d="M200.0,118.0 h160.3 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-160.3 z" fill="#e76624"/>
-<text x="371.3" y="127" fill="#efefef">672 MiB  (-71%)</text>
-<text x="24" y="172.0" fill="#efefef" font-size="13">GrandTour LiDAR 10 cm</text>
+<text x="768.0" y="101" fill="#9c9c9c">1,877 MiB</text>
+<path d="M200.0,105.0 h218.1 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-218.1 z" fill="#338ced"/>
+<text x="429.1" y="114" fill="#efefef">741 MiB  (-61%)</text>
+<path d="M200.0,118.0 h199.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-199.0 z" fill="#e76624"/>
+<text x="410.0" y="127" fill="#efefef">677 MiB  (-64%)</text>
+<text x="24" y="172.0" fill="#efefef" font-size="13">Robot LiDAR, 10 cm</text>
 <path d="M200.0,150.0 h557.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-557.0 z" fill="#6e6e6e"/>
-<text x="768.0" y="159" fill="#9c9c9c">202 MiB</text>
-<path d="M200.0,163.0 h431.4 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-431.4 z" fill="#338ced"/>
-<text x="642.4" y="172" fill="#efefef">157 MiB  (-22%)</text>
-<path d="M200.0,176.0 h402.5 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-402.5 z" fill="#e76624"/>
-<text x="613.5" y="185" fill="#efefef">146 MiB  (-28%)</text>
-<text x="24" y="230.0" fill="#efefef" font-size="13">Freiburg scan 2 cm</text>
+<text x="768.0" y="159" fill="#9c9c9c">223 MiB</text>
+<path d="M200.0,163.0 h431.1 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-431.1 z" fill="#338ced"/>
+<text x="642.1" y="172" fill="#efefef">173 MiB  (-22%)</text>
+<path d="M200.0,176.0 h364.9 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-364.9 z" fill="#e76624"/>
+<text x="575.9" y="185" fill="#efefef">146 MiB  (-34%)</text>
+<text x="24" y="230.0" fill="#efefef" font-size="13">Freiburg scan, 2 cm</text>
 <path d="M200.0,208.0 h557.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-557.0 z" fill="#6e6e6e"/>
 <text x="768.0" y="217" fill="#9c9c9c">1,773 MiB</text>
-<path d="M200.0,221.0 h343.9 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-343.9 z" fill="#338ced"/>
-<text x="554.9" y="230" fill="#efefef">1,098 MiB  (-38%)</text>
-<path d="M200.0,234.0 h393.7 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-393.7 z" fill="#e76624"/>
-<text x="604.7" y="243" fill="#efefef">1,256 MiB  (-29%)</text>
-<text x="24" y="288.0" fill="#efefef" font-size="13">Temporal decay</text>
+<path d="M200.0,221.0 h352.9 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-352.9 z" fill="#338ced"/>
+<text x="563.9" y="230" fill="#efefef">1,127 MiB  (-36%)</text>
+<path d="M200.0,234.0 h397.4 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-397.4 z" fill="#e76624"/>
+<text x="608.4" y="243" fill="#efefef">1,268 MiB  (-29%)</text>
+<text x="24" y="288.0" fill="#efefef" font-size="13">Fading old data</text>
 <path d="M200.0,266.0 h557.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-557.0 z" fill="#6e6e6e"/>
-<text x="768.0" y="275" fill="#9c9c9c">181 MiB</text>
-<path d="M200.0,279.0 h287.8 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-287.8 z" fill="#338ced"/>
-<text x="498.8" y="288" fill="#efefef">94 MiB  (-48%)</text>
-<path d="M200.0,292.0 h340.2 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-340.2 z" fill="#e76624"/>
-<text x="551.2" y="301" fill="#efefef">111 MiB  (-39%)</text>
-<text x="24" y="346.0" fill="#efefef" font-size="13">3D ESDF</text>
+<text x="768.0" y="275" fill="#9c9c9c">183 MiB</text>
+<path d="M200.0,279.0 h288.6 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-288.6 z" fill="#338ced"/>
+<text x="499.6" y="288" fill="#efefef">95 MiB  (-48%)</text>
+<path d="M200.0,292.0 h335.2 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-335.2 z" fill="#e76624"/>
+<text x="546.2" y="301" fill="#efefef">110 MiB  (-40%)</text>
+<text x="24" y="346.0" fill="#efefef" font-size="13">3D distance field</text>
 <path d="M200.0,324.0 h557.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-557.0 z" fill="#6e6e6e"/>
-<text x="768.0" y="333" fill="#9c9c9c">323 MiB</text>
-<path d="M200.0,337.0 h199.9 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-199.9 z" fill="#338ced"/>
-<text x="410.9" y="346" fill="#efefef">117 MiB  (-64%)</text>
-<path d="M200.0,350.0 h233.2 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-233.2 z" fill="#e76624"/>
-<text x="444.2" y="359" fill="#efefef">136 MiB  (-58%)</text>
-<text x="24" y="404.0" fill="#efefef" font-size="13">Ray casting</text>
-<path d="M200.0,382.0 h533.7 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-533.7 z" fill="#6e6e6e"/>
-<text x="744.7" y="391" fill="#9c9c9c">18 MiB</text>
-<path d="M200.0,395.0 h539.5 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-539.5 z" fill="#338ced"/>
-<text x="750.5" y="404" fill="#efefef">19 MiB  (+1%)</text>
+<text x="768.0" y="333" fill="#9c9c9c">317 MiB</text>
+<path d="M200.0,337.0 h211.4 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-211.4 z" fill="#338ced"/>
+<text x="422.4" y="346" fill="#efefef">121 MiB  (-62%)</text>
+<path d="M200.0,350.0 h242.4 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-242.4 z" fill="#e76624"/>
+<text x="453.4" y="359" fill="#efefef">139 MiB  (-56%)</text>
+<text x="24" y="404.0" fill="#efefef" font-size="13">Casting 100k rays</text>
+<path d="M200.0,382.0 h530.9 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-530.9 z" fill="#6e6e6e"/>
+<text x="741.9" y="391" fill="#9c9c9c">18 MiB</text>
+<path d="M200.0,395.0 h539.6 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-539.6 z" fill="#338ced"/>
+<text x="750.6" y="404" fill="#efefef">19 MiB  (+2%)</text>
 <path d="M200.0,408.0 h557.0 a3.0,3.0 0 0 1 3.0,3.0 v4.0 a3.0,3.0 0 0 1 -3.0,3.0 h-557.0 z" fill="#e76624"/>
-<text x="768.0" y="417" fill="#efefef">19 MiB  (+4%)</text>
+<text x="768.0" y="417" fill="#efefef">19 MiB  (+5%)</text>
 </svg>

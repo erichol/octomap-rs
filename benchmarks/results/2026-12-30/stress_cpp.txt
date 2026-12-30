@@ -1,0 +1,17 @@
+=== C++ OctoMap 1.10 Diverse Stress Benchmark (-O3) ===
+STRESS s1_outdoor_131k ms=11063.844 nodes=16558966
+STRESS s2_tabletop_1cm_100k ms=630.631 nodes=137879
+STRESS s2_tabletop_1cm_color_100k ms=560.596 nodes=137879
+STRESS s3_cluttered_office_80k ms=2698.144 nodes=3692088
+STRESS s4_dynamic_20x15k ms=6209.620 nodes=1177277
+STRESS s5_maxrange_cutoff_80k ms=680.987 nodes=213771
+STRESS s6_extreme_coords_40k ms=16510.694 nodes=23059224
+STRESS s7_castray_100k ms=139.658 hits=95668
+STRESS s8_bbx_200_windows ms=14.272 occ_leaves=381269
+STRESS s9_search_200k ms=3.413 hits=100000
+STRESS s10_tabletop_discretize_100k ms=238.003 nodes=140510
+STRESS s11_drone_slam_30x10k ms=3208.439 nodes=3374614
+STRESS s12_vga_rgbd_307k_color ms=1818.399 nodes=200506
+STRESS s13_outdoor_castray_25k ms=457.392 hits=7681
+STRESS s14_hotspot_cluster_100k ms=77.812 nodes=4507
+STRESS s15_maint_io_pipeline_3.7M ms=702.663 nodes=3692088

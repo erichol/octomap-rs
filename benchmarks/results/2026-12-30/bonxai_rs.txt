@@ -1,0 +1,6 @@
+=== Rust octomap-rs (1-core vs 8-core, --release) ===
+RS_COMPARE freiburg_scan_0.05m pts=88206 rs_1c_dfalse=404.125 rs_1c_dtrue=322.735 rs_8c_dfalse=76.876 rs_8c_dtrue=66.131 rs_q200k_1c=2.111 rs_q200k_8c=0.769 rs_mem_mib=47.392 hits=100000
+RS_COMPARE freiburg_scan_0.02m pts=88206 rs_1c_dfalse=1404.030 rs_1c_dtrue=1328.282 rs_8c_dfalse=304.270 rs_8c_dtrue=283.657 rs_q200k_1c=3.556 rs_q200k_8c=1.091 rs_mem_mib=447.968 hits=100000
+RS_COMPARE outdoor_131k_0.10m pts=131072 rs_1c_dfalse=1270.371 rs_1c_dtrue=1213.889 rs_8c_dfalse=247.505 rs_8c_dtrue=243.897 rs_q200k_1c=2.915 rs_q200k_8c=0.953 rs_mem_mib=315.038 hits=94840
+RS_COMPARE office_80k_0.05m pts=80000 rs_1c_dfalse=335.996 rs_1c_dtrue=316.713 rs_8c_dfalse=66.480 rs_8c_dtrue=65.398 rs_q200k_1c=2.461 rs_q200k_8c=0.845 rs_mem_mib=60.312 hits=100000
+RS_COMPARE tabletop_100k_0.01m pts=100000 rs_1c_dfalse=444.207 rs_1c_dtrue=70.763 rs_8c_dfalse=87.733 rs_8c_dtrue=17.999 rs_q200k_1c=1.702 rs_q200k_8c=0.547 rs_mem_mib=0.966 hits=100000

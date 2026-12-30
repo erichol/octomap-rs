@@ -311,7 +311,7 @@ fn main() {
             chg = t.num_changed_keys();
             keep(t);
         });
-        println!("STACK s3a_moveit_tabletop_changedet ms_1t={ms_3a_1t:.3} ms_8t={ms_3a:.3} changed={chg}");
+        println!("STACK s3a_tabletop_changedet ms_1t={ms_3a_1t:.3} ms_8t={ms_3a:.3} changed={chg}");
 
         let mut tt = OcTree::new(0.01);
         tt.insert_point_cloud(&tt_pc, Vec3A::new(0.0, 0.0, 0.8), 3.0, false, true);
@@ -357,7 +357,7 @@ fn main() {
             let (d, g) = e.query_gradient_batch(&arm_pts);
             black_box((d.len(), g.len()));
         });
-        println!("STACK s3b_moveit_tabletop_esdf_1.2M_50k_q ms_1t={ms_3b_1t:.3} ms_8t={ms_3b:.3} ms_signed8t={ms_3b_signed:.3}");
+        println!("STACK s3b_tabletop_esdf_1.2M_50k_q ms_1t={ms_3b_1t:.3} ms_8t={ms_3b:.3} ms_signed8t={ms_3b_signed:.3}");
     }
 
     // ---- STACK 4: RL / Simulation ----

@@ -1,0 +1,12 @@
+=== C++ OctoMap 1.10 + dynamicEDT3D Full-Stack Benchmarks (-O3) ===
+STACK s1a_uav_esdf_geb079_810k ms=113.532
+STACK s1b_uav_esdf_office_4.7M ms=957.118
+STACK s1c_uav_esdf_query_200k ms=0.654 sink=115023.422
+STACK s1d_uav_full_tick ms=710.431
+STACK s2a_nav2_grid2d_geb079 ms=3.059 occ=13924
+STACK s2b_nav2_grid2d_office ms=24.504 occ=2711
+STACK s2c_amr_stamped_50k_decay ms=1943.953 nodes=1779460
+STACK s2d_amr_full_tick ms=1083.489
+STACK s3a_tabletop_changedet ms=217.336 changed=385444
+STACK s3b_tabletop_esdf_1.2M_50k_q ms=143.781 sink=12900.232
+STACK s4a_rl_64agent_lidar_131k ms=183.418 hits=125393

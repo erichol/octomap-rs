@@ -1,0 +1,19 @@
+
+Dataset : Freiburg Building 079 (50x 32,768 rays @ 5cm)
+Frames  : 50  |  Avg points/scan: 31,588  |  res=0.05m  max_range=15.0m
+
+Running engines strictly sequentially...
+
+=== Real-Sensor-Rate Replay @ 10 Hz (frame budget = 100.0 ms) ===
+Engine                         Mean ms    p95 ms   Sustained     RTF          Dropped      Nodes
+------------------------------------------------------------------------------------------------
+OctoMap 1.10 (C++ -O3, 1c)      126.5     176.9       7.9 Hz   0.79x    25/50 (50.0%)  1,323,663
+octomap-rs (1-core fair)         44.5      47.3      22.5 Hz   2.25x     0/50 ( 0.0%)  1,323,663
+octomap-rs (8-core)               8.1       8.8     123.2 Hz  12.32x     0/50 ( 0.0%)  1,323,663
+
+=== Real-Sensor-Rate Replay @ 20 Hz (frame budget = 50.0 ms) ===
+Engine                         Mean ms    p95 ms   Sustained     RTF          Dropped      Nodes
+------------------------------------------------------------------------------------------------
+OctoMap 1.10 (C++ -O3, 1c)      126.5     176.9       7.9 Hz   0.40x    34/50 (68.0%)  1,323,663
+octomap-rs (1-core fair)         44.5      47.3      22.5 Hz   1.12x     0/50 ( 0.0%)  1,323,663
+octomap-rs (8-core)               8.1       8.8     123.2 Hz   6.16x     0/50 ( 0.0%)  1,323,663

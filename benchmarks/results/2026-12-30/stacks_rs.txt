@@ -1,0 +1,12 @@
+=== Rust octomap-rs Full-Stack Robotics Benchmarks (--release) ===
+STACK s1a_uav_esdf_geb079_810k ms_1t=17.197 ms_8t=6.286
+STACK s1b_uav_esdf_office_4.7M ms_1t=107.238 ms_8t=50.650
+STACK s1c_uav_esdf_query_200k ms_dist1t=0.409 ms_dist8t=0.166 ms_grad1t=3.533 ms_grad8t=3.016
+STACK s1d_uav_full_tick ms_1t=119.048 ms_8t=43.573
+STACK s2a_nav2_grid2d_geb079 ms=4.666 occ=13924
+STACK s2b_nav2_grid2d_office ms=16.905 occ=2711
+STACK s2c_amr_stamped_50k_decay ms_1t=204.622 ms_8t=42.596 nodes=1779460
+STACK s2d_amr_full_tick ms_1t=107.385 ms_8t=32.092
+STACK s3a_tabletop_changedet ms_1t=90.064 ms_8t=41.742 changed=385444
+STACK s3b_tabletop_esdf_1.2M_50k_q ms_1t=8.796 ms_8t=5.702 ms_signed8t=9.560
+STACK s4a_rl_64agent_lidar_131k ms_1t=89.896 ms_8t=14.054 hits=125393

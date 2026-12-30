@@ -1,0 +1,17 @@
+=== Rust octomap-rs v3 Diverse Stress Benchmark (--release) ===
+STRESS s1_outdoor_131k ms_1t=1328.677 ms_8t=243.934 nodes=16558966
+STRESS s2_tabletop_1cm_100k ms_1t=476.326 ms_8t=89.798 nodes=137879
+STRESS s2_tabletop_1cm_color_100k ms_1t=457.050 ms_8t=93.155 nodes=137879
+STRESS s3_cluttered_office_80k ms_1t=338.382 ms_8t=71.248 nodes=3692088
+STRESS s4_dynamic_20x15k ms_1t=1218.871 ms_8t=283.690 nodes=1177277
+STRESS s5_maxrange_cutoff_80k ms_1t=187.981 ms_8t=45.075 nodes=213771
+STRESS s6_extreme_coords_40k ms_1t=968.358 ms_8t=296.050 nodes=23059224
+STRESS s7_castray_100k ms_1t=70.474 ms_8t=11.963 hits=95668
+STRESS s8_bbx_200_windows ms_1t=12.118 ms_8t=2.638 occ_leaves=359570
+STRESS s9_search_200k ms_1t=2.113 ms_8t=1.356 hits=100000
+STRESS s10_tabletop_discretize_100k ms_1t=105.400 ms_8t=25.745 nodes=140510
+STRESS s11_drone_slam_30x10k ms_1t=652.022 ms_8t=158.255 nodes=3374614
+STRESS s12_vga_rgbd_307k_color ms_1t=1187.806 ms_8t=303.843 nodes=200506
+STRESS s13_outdoor_castray_25k ms_1t=184.084 ms_8t=26.989 hits=7681
+STRESS s14_hotspot_cluster_100k ms_1t=77.657 ms_8t=16.674 nodes=4507
+STRESS s15_maint_io_pipeline_3.7M ms=279.897 nodes=3692088

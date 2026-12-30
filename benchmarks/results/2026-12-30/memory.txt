@@ -1,0 +1,6 @@
+| Workload | C++ OctoMap | octomap-rs 1 core | octomap-rs 8 cores | Output (C++ / rs) |
+| :--- | ---: | ---: | ---: | :--- |
+| freiburg_2cm | 1,773.0 MiB | 1,126.7 MiB | 1,267.6 MiB | nodes=22635124 / nodes=22635124 |
+| decay | 182.8 MiB | 95.2 MiB | 110.4 MiB | nodes=1779460 / nodes=1779460 |
+| esdf | 316.8 MiB | 121.3 MiB | 138.8 MiB | nodes=1840723 d=1.02347 / nodes=1840723 dims=[241, 241, 81] |
+| castray | 18.4 MiB | 18.7 MiB | 19.3 MiB | hits=95668 / hits=95668 |

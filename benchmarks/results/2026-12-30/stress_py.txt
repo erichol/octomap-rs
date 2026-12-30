@@ -1,0 +1,16 @@
+=== Python octomap_rs (PyO3 + NumPy) Diverse Stress Benchmark ===
+PY_STRESS s1_outdoor_131k ms_8t=251.453 nodes=16558948
+PY_STRESS s2_tabletop_1cm_100k ms_8t=86.756 color_ms_8t=94.508 nodes=137853
+PY_STRESS s3_cluttered_office_80k ms_8t=68.668 nodes=3692097
+PY_STRESS s4_dynamic_20x15k ms_8t=273.638 nodes=1177302
+PY_STRESS s5_maxrange_cutoff_80k ms_8t=41.130 nodes=213762
+PY_STRESS s6_extreme_coords_40k ms_8t=236.110 nodes=23059224
+PY_STRESS s7_castray_100k ms_8t=12.330 hits=95668
+PY_STRESS s8_bbx_200_windows ms_loop=18.183 ms_batch_vox=10.458 ms_batch_cnt=1.930 occ_leaves=359570
+PY_STRESS s9_search_200k ms_3arr=0.904 ms_1arr=0.626 ms_into=0.650 known=100000
+PY_STRESS s10_tabletop_discretize_100k ms_8t=22.220 nodes=140433
+PY_STRESS s11_drone_slam_30x10k ms_8t=143.361 nodes=3374614
+PY_STRESS s12_vga_rgbd_307k_color ms_8t=207.199 nodes=200506
+PY_STRESS s13_outdoor_castray_25k ms_8t=27.036 hits=7692
+PY_STRESS s14_hotspot_cluster_100k ms_8t=12.192 nodes=4507
+PY_STRESS s15_maint_io_pipeline_3.7M ms=249.368 nodes=3692097

@@ -149,7 +149,7 @@ def main():
         return t
 
     ms_3a = median_ms(3, _moveit_chg)
-    print(f"PY_STACK s3a_moveit_tabletop_changedet ms_8t={ms_3a:.3f} changed={chg[0]}")
+    print(f"PY_STACK s3a_tabletop_changedet ms_8t={ms_3a:.3f} changed={chg[0]}")
 
     tt = octomap_rs.OcTree(0.01)
     tt.insert_point_cloud(tt_pc, (0.0, 0.0, 0.8), 3.0, False, True)
@@ -168,7 +168,7 @@ def main():
 
     ms_3b = median_ms(3, lambda: _moveit_esdf(False))
     ms_3b_s = median_ms(3, lambda: _moveit_esdf(True))
-    print(f"PY_STACK s3b_moveit_tabletop_esdf_1.2M_50k_q ms_8t={ms_3b:.3f} ms_signed8t={ms_3b_s:.3f}")
+    print(f"PY_STACK s3b_tabletop_esdf_1.2M_50k_q ms_8t={ms_3b:.3f} ms_signed8t={ms_3b_s:.3f}")
 
     # ---- STACK 4: RL / Simulation (64-Agent Synthetic LiDAR) ----
     i4 = np.arange(131_072, dtype=np.float32)

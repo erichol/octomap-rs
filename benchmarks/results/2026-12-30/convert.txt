@@ -1,0 +1,4 @@
+| Map | Nodes | to octomap::OcTree | from octomap::OcTree | Peak RAM, mapping only | Peak RAM, mapping + converting to octomap::OcTree |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| GrandTour, 5 cm | 32,875,848 | 1,892 ms | 1,279 ms | 677 MiB | 1,745 MiB |
+| GrandTour, 10 cm | 6,151,328 | 297 ms | 203 ms | 146 MiB | 335 MiB |

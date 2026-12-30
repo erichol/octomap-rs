@@ -1,0 +1,12 @@
+Benchmarking ETH RSL GrandTour ANYmal D (livox_points_undistorted_filtered) (200 frames, avg 10,321 pts/scan, res=0.1m)...
+
+### Real Dataset Benchmark: ETH RSL GrandTour ANYmal D (livox_points_undistorted_filtered)
+
+> `200` scans · avg `10,321` pts/scan · `10 cm` resolution · `max_range=25.0m` · native `10.0 Hz` · isolated `/usr/bin/time` Peak OS RSS
+
+| Engine | Mean / p95 Latency | Speedup | Sustained Rate | Dropped @ Native Hz | Peak OS RAM | Nodes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| C++ OctoMap 1.10 (`-O3`, 1c) | `76.1` / `121.1 ms` | 1.0× | `13.1 Hz` | `31/200` (15.5%) | `220.8 MiB` | `6,151,328` |
+| `octomap-rs` (1-core fair) | `19.3` / `25.3 ms` | **3.9×** | `51.8 Hz` | `0/200` (0.0%) | **`172.5 MiB`** (-22%) | `6,151,328` |
+| `octomap-rs` (8-core) | `4.2` / `5.7 ms` | **18.0×** | `236.2 Hz` | `0/200` (0.0%) | **`146.2 MiB`** (-34%) | `6,151,328` |
+

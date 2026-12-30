@@ -273,7 +273,7 @@ int main() {
             t.insertPointCloud(tt_pc, octomap::point3d(0.0f, 0.0f, 0.8f), 3.0, false, true);
             chg = t.numChangesDetected();
         });
-        std::cout << "STACK s3a_moveit_tabletop_changedet ms=" << ms_3a << " changed=" << chg << "\n";
+        std::cout << "STACK s3a_tabletop_changedet ms=" << ms_3a << " changed=" << chg << "\n";
 
         // 3B: 1cm Tabletop ESDF (1.2x1.2x0.8m = 1.19M voxels) + 50k arm collision sphere queries
         octomap::OcTree tt(0.01);
@@ -294,7 +294,7 @@ int main() {
             for (const auto& q : arm_pts) acc += ed.getDistance(q);
             sink = acc;
         });
-        std::cout << "STACK s3b_moveit_tabletop_esdf_1.2M_50k_q ms=" << ms_3b << " sink=" << sink << "\n";
+        std::cout << "STACK s3b_tabletop_esdf_1.2M_50k_q ms=" << ms_3b << " sink=" << sink << "\n";
     }
 
     // ---- STACK 4: RL / Simulation (64-Agent Synthetic LiDAR + Dense Rewards) ----

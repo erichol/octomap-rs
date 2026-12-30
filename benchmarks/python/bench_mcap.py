@@ -698,7 +698,7 @@ def main() -> None:
                 f"| {name} | `{st['mean_ms']:.1f}` / `{st['p95_ms']:.1f} ms` | {sp_str} | "
                 f"`{st['sustained_hz']:.1f} Hz` | {drop_str} | {rss_str} | `{res_obj['nodes']:,}` |"
             )
-            summary_json["results"].append({"engine": name, **st, "peak_rss_mib": rss, "nodes": res_obj["nodes"]})
+            summary_json["results"].append({"engine": name, **st, "peak_rss_mib": rss, "nodes": res_obj["nodes"], "times_ms": res_obj["times_ms"]})
 
         md_out = "\n".join(md_lines)
         print("\n" + md_out + "\n")
