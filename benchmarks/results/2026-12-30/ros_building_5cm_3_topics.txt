@@ -1,0 +1,11 @@
+
+## building_5cm: 40 scans, 31,584 points each
+
+| Config | Server | Insert | Publish | Callback total | Round trip | CPU per scan | Peak RAM |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 topics | octomap_server | 234.4 ms | 234.8 ms | 469.2 ms | 481.1 ms | 470.5 ms | 170 MiB |
+| 3 topics | octomap_rs_server, 1 core | 60.3 ms | 38.1 ms | 98.4 ms | 107.9 ms | 99.2 ms | 128 MiB |
+| 3 topics | octomap_rs_server, 4 cores | 20.6 ms | 21.7 ms | 42.4 ms | 50.3 ms | 127.8 ms | 142 MiB |
+<!-- 3 topics / octomap_binary: identical -->
+<!-- 3 topics / octomap_full: identical -->
+<!-- 3 topics / projected_map: identical -->

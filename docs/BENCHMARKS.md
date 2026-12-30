@@ -16,7 +16,7 @@ Every benchmark gives the same input to C++ OctoMap 1.10 and to `octomap-rs` and
 
 ## Method
 
-- **Machine:** one Apple M1 Pro (6 performance + 2 efficiency cores), macOS 15.8, Apple clang 17, Rust 1.100, measured on 2026-12-30. x86 and Linux have not been benchmarked.
+- **Machine:** one Apple M1 Pro (6 performance + 2 efficiency cores), macOS 15.8, Apple clang 17, Rust 1.100, measured on 2026-12-30. Only the ROS server (section 8) was measured on x86 Linux.
 - **Conditions:** benchmarks ran one at a time with 5 s pauses. Normal desktop apps were open, so expect about 10% variation, and more for 8 cores and for times of a few milliseconds.
 - **C++ build:** OctoMap 1.10 and `dynamicEDT3D`, built from source with `-O3 -DNDEBUG` ([CMakeLists.txt](../verification/golden-master/CMakeLists.txt)). `-ffp-contract=off` stops C++ from fusing multiply-adds, which Rust never does; without it, large scans differ by a few voxels.
 - **Same result:** all node, hit and changed-voxel counts that the benchmarks report are equal in C++ and Rust, except for the box query marked ¹.
@@ -163,6 +163,25 @@ Each conversion copies the whole map. Converting after every scan can cost more 
 
 ---
 
+## 8. Whole ROS 2 server
+
+**What it measures:** the time `octomap_server` needs for one scan, from receiving the point cloud to having sent all maps. This includes the ROS parts that are the same in both servers, such as transforming and filtering points.
+
+| Scene | Topics | octomap_server 2.3.1, 1 core | octomap_rs_server, 1 core | octomap_rs_server, 4 cores | Peak RAM, 1 core |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Indoor, 5 cm | Default settings | 475 ms | **81 ms** (5.9×) | **32 ms** (14.8×) | 186 → 146 MiB (−21%) |
+| Indoor, 5 cm | 3 map topics | 469 ms | **98 ms** (4.8×) | **42 ms** (11.1×) | 170 → 128 MiB (−25%) |
+| Indoor, 5 cm | Binary map only | 324 ms | **62 ms** (5.2×) | **23 ms** (14.2×) | 139 → 106 MiB (−24%) |
+| Outdoor, 10 cm | Default settings | 2,427 ms | **427 ms** (5.7×) | **211 ms** (11.5×) | 631 → 433 MiB (−31%) |
+| Outdoor, 10 cm | 3 map topics | 2,441 ms | **476 ms** (5.1×) | **243 ms** (10.0×) | 560 → 354 MiB (−37%) |
+| Outdoor, 10 cm | Binary map only | 1,870 ms | **297 ms** (6.3×) | **118 ms** (15.8×) | 428 → 227 MiB (−47%) |
+
+- **Machine:** GitHub Actions virtual machines with 4 AMD EPYC cores, Ubuntu 24.04, ROS 2 Jazzy, `octomap_server` from apt (building it with `-O3` gave the same speed). Each row ran on its own machine and all servers of a row on the same one. Machines differ: in another run, indoor with default settings was 456 → 98 → 43 ms (4.7× and 10.6×).
+- **Scenes:** both are simulated scans. Indoor: 40 scans of 31,584 points in a real building map. Outdoor: 25 scans of about 15,500 points along a generated street.
+- **Default settings** send every topic after every scan. *3 map topics* and *Binary map only* use `latch:=false`, which only sends topics with a subscriber.
+- **Method:** one scan at a time through real ROS topics, median of 3 rounds, times logged by the servers. Until a subscriber written in Python has received all maps, it takes 1–48 ms longer; counted that way, the speedup is 4.5–6.2× on one core and 8.9–15.2× on four.
+- **Same result:** all maps received after the last scan were byte-identical.
+
 ## Verification
 
 - **Golden master** ([`golden_master.rs`](../verification/tests/golden_master.rs)): `.bt`/`.ot` files, keys and ray traces are compared byte for byte against C++ OctoMap 1.10 in CI.
@@ -211,6 +230,12 @@ python3 benchmarks/python/bench_convert.py --grandtour-dir path/to/mission
 # Peak memory per workload (one process each)
 cargo build --release --example bench_memory
 python3 benchmarks/python/bench_memory.py
+
+# ROS 2 server (in a sourced workspace with octomap_rs_server built; needs ros-<distro>-octomap-server)
+python3 ros2/octomap_rs_server/test/compare_with_upstream.py
+python3 benchmarks/ros/bench_server.py \
+  --server "octomap_server=$(ros2 pkg prefix octomap_server)/lib/octomap_server/octomap_server_node" \
+  --server "octomap_rs_server, 1 core=$(ros2 pkg prefix octomap_rs_server)/lib/octomap_rs_server/octomap_server_node@1"
 
 # Charts and GIF
 python3 benchmarks/python/make_charts.py

@@ -1,8 +1,12 @@
 # octomap-rs
 
-**OctoMap, rewritten in Rust. 4–6× faster on one core, 18–29× on eight, on real robot data, and it builds the same maps.** The C++ baseline is single-threaded, which is upstream's default. All numbers are from one Apple M1 Pro; x86 Linux has not been benchmarked yet.
+**A faster [OctoMap](https://github.com/OctoMap/octomap), written in Rust. It builds the same maps, 4–6× faster on one core and 18–29× on eight, on real robot data.** The C++ baseline is single-threaded, which is upstream's default. Measured on one Apple M1 Pro; the ROS server on an AMD x86 machine.
 
-**Drop-in if your programs exchange maps as `.bt`/`.ot` files or `octomap_msgs`:** the data is the same as from C++ [OctoMap 1.10](https://github.com/OctoMap/octomap). C++ code that uses the everyday OctoMap functions works after changing the include and namespace; for libraries that need a real `octomap::OcTree`, there is a lossless converter. Usable from C++/ROS 2, Python and Rust. It reads and writes byte-identical `.bt`/`.ot` files, and CI checks this against upstream C++ on every commit.
+- **You run `octomap_server` in ROS 2:** change the package name in your launch file and keep your parameters and topics. The whole server, including publishing, is [about 5–6× faster on one core and 10–16× on four](docs/BENCHMARKS.md#8-whole-ros-2-server).
+- **You use OctoMap in C++:** change the include and the namespace. The everyday functions are the same. Libraries that need a real `octomap::OcTree`, such as MoveIt, need a [conversion](docs/USAGE.md#converting-to-and-from-octomapoctree).
+- **You use Python or Rust:** `pip install octomap-rs` or `cargo add octomap-core`.
+
+CI compares all of this with upstream on every commit: maps, `.bt`/`.ot` files and `octomap_msgs` data are byte-identical.
 
 ![Race on one core each: octomap-rs builds the map from 200 robot scans in 10.5 s, C++ OctoMap in 63.2 s](docs/assets/demo_side_by_side.gif)
 
@@ -26,7 +30,16 @@ All benchmarks, the method, the comparison with Bonxai, and how to reproduce eve
 
 ## Usage
 
-**C++ / ROS 2**: build `crates/octomap-cxx` (CMake/colcon package) and change the include and namespace:
+**ROS 2**: clone this repository into your workspace, build `octomap_rs_server`, and change the package:
+
+```diff
+- <node pkg="octomap_server" exec="octomap_server_node" name="octomap_server">
++ <node pkg="octomap_rs_server" exec="octomap_server_node" name="octomap_server">
+```
+
+Same parameters, topics and services as `octomap_server` 2.3.1; CI runs both servers side by side on ROS 2 Jazzy and compares every message. The color, multilayer and tracking servers are not included. [Setup and the few differences](docs/USAGE.md#ros-2-replacing-octomap_server).
+
+**C++**: build `crates/octomap-cxx` (CMake/colcon package) and change the include and namespace:
 
 ```diff
 - #include <octomap/OcTree.h>

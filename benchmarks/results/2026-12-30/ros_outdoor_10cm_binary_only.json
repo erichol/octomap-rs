@@ -1,0 +1,173 @@
+[
+ {
+  "insert_ms": 1276.93852,
+  "publish_ms": 593.1974,
+  "round_trip_ms": 1880.5831769199972,
+  "cpu_ms": 1871.1999999999998,
+  "peak_rss_mib": 428.3671875,
+  "scene": "outdoor_10cm",
+  "config": "binary only",
+  "server": "octomap_server",
+  "sha": {
+   "octomap_binary": "6b2ac471bfc5"
+  },
+  "bytes": {
+   "octomap_binary": 2241646
+  },
+  "rounds": [
+   {
+    "insert_ms": 1264.75016,
+    "publish_ms": 579.13184,
+    "round_trip_ms": 1856.9673644400018,
+    "cpu_ms": 1844.8,
+    "peak_rss_mib": 424.67578125,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   },
+   {
+    "insert_ms": 1276.93852,
+    "publish_ms": 593.1974,
+    "round_trip_ms": 1880.5831769199972,
+    "cpu_ms": 1871.1999999999998,
+    "peak_rss_mib": 428.3671875,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   },
+   {
+    "insert_ms": 1285.5136,
+    "publish_ms": 602.22592,
+    "round_trip_ms": 1898.8893747199972,
+    "cpu_ms": 1887.9999999999998,
+    "peak_rss_mib": 428.62109375,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   }
+  ]
+ },
+ {
+  "insert_ms": 192.35408,
+  "publish_ms": 104.47812,
+  "round_trip_ms": 304.4215659600036,
+  "cpu_ms": 298.0,
+  "peak_rss_mib": 226.765625,
+  "scene": "outdoor_10cm",
+  "config": "binary only",
+  "server": "octomap_rs_server, 1 core",
+  "sha": {
+   "octomap_binary": "6b2ac471bfc5"
+  },
+  "bytes": {
+   "octomap_binary": 2241646
+  },
+  "rounds": [
+   {
+    "insert_ms": 190.23548,
+    "publish_ms": 100.74664,
+    "round_trip_ms": 303.169952760004,
+    "cpu_ms": 291.6,
+    "peak_rss_mib": 226.8359375,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   },
+   {
+    "insert_ms": 195.81416,
+    "publish_ms": 111.80332,
+    "round_trip_ms": 317.725195160001,
+    "cpu_ms": 308.4,
+    "peak_rss_mib": 226.765625,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   },
+   {
+    "insert_ms": 192.35408,
+    "publish_ms": 104.47812,
+    "round_trip_ms": 304.4215659600036,
+    "cpu_ms": 298.0,
+    "peak_rss_mib": 216.48828125,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   }
+  ]
+ },
+ {
+  "insert_ms": 69.37816,
+  "publish_ms": 48.90924,
+  "round_trip_ms": 123.45391364000761,
+  "cpu_ms": 412.8,
+  "peak_rss_mib": 275.08984375,
+  "scene": "outdoor_10cm",
+  "config": "binary only",
+  "server": "octomap_rs_server, 4 cores",
+  "sha": {
+   "octomap_binary": "6b2ac471bfc5"
+  },
+  "bytes": {
+   "octomap_binary": 2241646
+  },
+  "rounds": [
+   {
+    "insert_ms": 70.3024,
+    "publish_ms": 48.90924,
+    "round_trip_ms": 123.45391364000761,
+    "cpu_ms": 412.8,
+    "peak_rss_mib": 276.6328125,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   },
+   {
+    "insert_ms": 68.13524,
+    "publish_ms": 47.77504,
+    "round_trip_ms": 122.94762479999918,
+    "cpu_ms": 412.8,
+    "peak_rss_mib": 275.08984375,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   },
+   {
+    "insert_ms": 69.37816,
+    "publish_ms": 49.86128,
+    "round_trip_ms": 124.68164123999486,
+    "cpu_ms": 422.0,
+    "peak_rss_mib": 274.86328125,
+    "bytes": {
+     "octomap_binary": 2241646
+    },
+    "sha": {
+     "octomap_binary": "6b2ac471bfc5"
+    }
+   }
+  ]
+ }
+]

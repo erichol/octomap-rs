@@ -38,10 +38,10 @@ jobs:
           python3 ros2/octomap_rs_server/test/compare_with_upstream.py | tee parity.txt
           tail -1 parity.txt >> "$GITHUB_STEP_SUMMARY"
 
-  # Times whole servers. On main only when started by hand.
+  # Times whole servers. Only when started by hand.
   speed:
     name: Server speed test (${{ matrix.scene }}, ${{ matrix.config }})
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/feat/ros-')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:

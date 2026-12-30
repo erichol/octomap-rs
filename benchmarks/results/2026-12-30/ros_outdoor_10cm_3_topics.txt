@@ -1,0 +1,11 @@
+
+## outdoor_10cm: 25 scans, 15,621 points each
+
+| Config | Server | Insert | Publish | Callback total | Round trip | CPU per scan | Peak RAM |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 topics | octomap_server | 1083.3 ms | 1357.4 ms | 2440.6 ms | 2480.6 ms | 2448.8 ms | 560 MiB |
+| 3 topics | octomap_rs_server, 1 core | 156.1 ms | 320.1 ms | 476.3 ms | 510.1 ms | 478.4 ms | 354 MiB |
+| 3 topics | octomap_rs_server, 4 cores | 56.5 ms | 186.6 ms | 243.1 ms | 277.3 ms | 679.6 ms | 382 MiB |
+<!-- 3 topics / octomap_binary: identical -->
+<!-- 3 topics / octomap_full: identical -->
+<!-- 3 topics / projected_map: identical -->
