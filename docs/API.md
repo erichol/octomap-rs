@@ -1,6 +1,6 @@
 # API reference
 
-The Python and Rust APIs use the same function names. The C++ compat header (`octomap_rs_compat.hpp`) keeps OctoMap's own names (`insertPointCloud`, `castRay`, …), so existing C++ code works unchanged.
+The Python and Rust APIs use the same function names. The C++ compat header (`octomap_rs_compat.hpp`) keeps OctoMap's own names (`insertPointCloud`, `castRay`, …); [USAGE.md](USAGE.md#using-it-in-existing-c-code) lists the few differences.
 
 **Conventions**
 - Points are `N×3` `float32` NumPy arrays in Python and `&[Vec3A]` (from [`glam`](https://docs.rs/glam)) in Rust. Single points are `(x, y, z)` tuples in Python and `Vec3A` in Rust.
@@ -43,6 +43,7 @@ tree.write_bt("map.bt")                                          # opens in octo
 | `update_node_log_odds(x, y, z, delta, lazy_eval=False)` | Add a log-odds update to one voxel | `updateNode(point, float log_odds_update)` |
 | `set_node_value(x, y, z, log_odds, lazy_eval=False)` | Set a voxel's log-odds directly | `setNodeValue` |
 | `delete_node(x, y, z)` / `delete_node_coord(coord)` | Remove a voxel (it becomes unknown) | `deleteNode` |
+| — / `insert_scan(ground, points, origin, max_range)` | Insert a scan like the ROS `octomap_server`: rays to `ground` points only clear space, and rays cut at `max_range` also clear their last voxel. C++: `insertScan` | `OctomapServer::insertScan` |
 | `clear()` | Empty the map | `clear()` |
 
 ## Query
@@ -57,6 +58,7 @@ tree.write_bt("map.bt")                                          # opens in octo
 | — / `cast_ray_detailed(origin, direction, max_range)` | Why a ray stopped: first occupied voxel (distance, center, log-odds), first unknown voxel, and `RayStatus::{Occupied, Unknown, Clear}` | — |
 | `cast_ray_batch(origin, directions, ...)` | Many rays from one origin (parallel). Python returns `(end_points, hit_mask)` | loop over `castRay` |
 | `compute_ray(origin, end)` | Centers of all voxels a ray passes through | `computeRay` / `computeRayKeys` |
+| — / `leaves_at_depth(max_depth, bounds)` | All voxels of the map cut off at a depth, optionally in a key box | `begin_leafs(max_depth)`, `begin_leafs_bbx(min, max, max_depth)` |
 | `get_occupied_voxels_bbx(min, max)` / `iter_leaves_bbx(min, max)` | Occupied voxels in a box. Python returns `(centers, sizes)` | `begin_leafs_bbx(min, max)` |
 | — / `bbx_occupancy_counts(min, max)` | Occupied, free and unknown voxel counts in a box at the finest resolution (pruned leaves counted by volume) | — |
 | `count_bbx_occupied_batch(mins, maxs)` | Number of occupied voxels in many boxes (parallel) | — |

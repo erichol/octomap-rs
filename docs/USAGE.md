@@ -10,7 +10,18 @@ Drop [crates/octomap-cxx](../crates/octomap-cxx) into any CMake or ROS 2 `colcon
 
 ### Using it in existing C++ code
 
-The API is close to OctoMap 1.10 but not identical: `search()` returns a `std::optional` instead of a node pointer, and `updateNode()` returns `bool`.
+Change the include and the namespace; the everyday functions have the same names, arguments and results as in OctoMap 1.10. What differs:
+
+| | OctoMap | `octomap-rs` |
+| :--- | :--- | :--- |
+| `search()`, `updateNode()`, `setNodeValue()`, `setNodeColor()` | node pointer or `NULL` | a value that is empty if there is no voxel. Use `auto n = …`; `if (n)`, `n == nullptr`, `*n` and `n->getOccupancy()` work |
+| Changing a node (`n->setLogOdds()`) | changes the map | not available; use `updateNode()` or `setNodeValue()` |
+| Leaf iterators | depth-first, over the live map | same leaves in another order, over a snapshot |
+| `getRoot()`, `getNodeChild()`, `begin_tree()`, own node types | yes | no |
+| `deleteNode()` returns | an internal value, nearly always `false` | whether a voxel was deleted |
+| `size()` after deleting a whole block | too high | correct |
+| `OcTree::read(path)` | in `AbstractOcTree`, returns a raw pointer | `std::unique_ptr<OcTree>` |
+| `octomap::OcTree` type | yes | convert, see below |
 
 ```cpp
 #include "octomap_rs_compat.hpp"

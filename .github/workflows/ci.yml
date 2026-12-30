@@ -83,6 +83,15 @@ jobs:
             -lpthread -ldl -lm -o /tmp/convert_test
           /tmp/convert_test
 
+      - name: Run the same C++ code against OctoMap and octomap-rs, with ASan/UBSan
+        run: |
+          c++ -O1 -g -std=c++17 -ffp-contract=off -fsanitize=address,undefined \
+            -Icrates/octomap-cxx/include -isystem /tmp/octomap-cpp/octomap/include \
+            crates/octomap-cxx/tests/api_parity_test.cpp \
+            target/release/liboctomap_cxx.a verification/golden-master/build/liboctomap_ref.a \
+            -lpthread -ldl -lm -o /tmp/api_parity
+          ASAN_OPTIONS=detect_leaks=0 /tmp/api_parity
+
       - name: Run 1,000-episode live stateful C++ vs Rust differential fuzzer
         run: cargo run --release --example diff_fuzz -- 1000
 

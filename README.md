@@ -2,7 +2,7 @@
 
 **OctoMap, rewritten in Rust. 4–6× faster on one core, 18–29× on eight, on real robot data, and it builds the same maps.** The C++ baseline is single-threaded, which is upstream's default. All numbers are from one Apple M1 Pro; x86 Linux has not been benchmarked yet.
 
-**Drop-in if your programs exchange maps as `.bt`/`.ot` files or `octomap_msgs`:** the data is the same as from C++ [OctoMap 1.10](https://github.com/OctoMap/octomap). In C++ code, expect small edits; for libraries that need a real `octomap::OcTree`, there is a lossless converter. Usable from C++/ROS 2, Python and Rust. It reads and writes byte-identical `.bt`/`.ot` files, and CI checks this against upstream C++ on every commit.
+**Drop-in if your programs exchange maps as `.bt`/`.ot` files or `octomap_msgs`:** the data is the same as from C++ [OctoMap 1.10](https://github.com/OctoMap/octomap). C++ code that uses the everyday OctoMap functions works after changing the include and namespace; for libraries that need a real `octomap::OcTree`, there is a lossless converter. Usable from C++/ROS 2, Python and Rust. It reads and writes byte-identical `.bt`/`.ot` files, and CI checks this against upstream C++ on every commit.
 
 ![Race on one core each: octomap-rs builds the map from 200 robot scans in 10.5 s, C++ OctoMap in 63.2 s](docs/assets/demo_side_by_side.gif)
 
@@ -18,7 +18,7 @@
 
 - **Faster.** On real robot data, 4–6× faster than single-threaded C++ OctoMap on one core, thanks to cache-friendly Morton-coded storage, and 18–29× on eight cores. Across the synthetic and robotics scenarios the single-core range is 0.7–17×: small, dense scenes gain little, and flattening a small map to a 2D grid is slower than in C++.
 - **Leaner.** 22–64% lower peak memory when building maps from real LiDAR scans, and less than half of C++'s memory for the 3D ESDF. Ray casting on an already-loaded map uses about the same memory as C++.
-- **Compatible.** The same occupancy math, `.bt`/`.ot` files and ROS 2 `octomap_msgs`, a C++ API close to `octomap::OcTree`, and lossless conversion to and from the original type.
+- **Compatible.** The same occupancy math, `.bt`/`.ot` files and ROS 2 `octomap_msgs`, the everyday `octomap::OcTree` functions in C++, and lossless conversion to and from the original type.
 - **More built in.** A 3D distance field (ESDF) for planners, 2D occupancy grids for Nav2, timestamped trees with decay, and batch ray casting.
 - **Verified.** Byte-for-byte golden-master tests and differential fuzzing against C++ OctoMap, `#![forbid(unsafe_code)]`, and hardened file parsers.
 
@@ -35,7 +35,13 @@ All benchmarks, the method, the comparison with Bonxai, and how to reproduce eve
 + using namespace octomap_rs::compat;
 ```
 
-Most method names match, but the C++ API is not drop-in: `search()` returns a `std::optional` instead of a node pointer, `updateNode()` returns `bool`, and the types are not `octomap::OcTree`. For libraries that need the original type, such as MoveIt, convert the map:
+This covers inserting scans, reading and updating voxels, keys, rays, leaf iterators, change detection, files and streams, for `OcTree`, `ColorOcTree` and `OcTreeStamped`. CI compiles [the same test code](crates/octomap-cxx/tests/api_parity_test.cpp) against OctoMap and `octomap-rs` and compares millions of returned values bit for bit.
+
+It is made for code that *uses* a map, not for code built on OctoMap's internals:
+
+- `search()` and `updateNode()` return a value, not a pointer. `auto n = tree.search(p); if (n) n->getOccupancy();` works; `OcTreeNode* n = …` needs `auto`, and changing a returned node does not change the map.
+- There is no access to inner nodes (`getRoot()`, `getNodeChild()`, `begin_tree()`), and you can't add your own node types.
+- The types are not `octomap::OcTree`. For libraries that need the original type, such as MoveIt, convert the map:
 
 ```cpp
 #include "octomap_rs_convert.hpp"  // also needs upstream OctoMap

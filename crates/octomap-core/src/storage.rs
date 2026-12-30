@@ -1346,7 +1346,15 @@ impl MortonStorage {
         if !self.root_exists {
             return None;
         }
-        if self.has_bbox
+        let target_depth = if max_depth == 0 || max_depth >= TREE_DEPTH {
+            TREE_DEPTH
+        } else {
+            max_depth
+        };
+
+        // The bounds are in finest-level keys: a coarser voxel can contain a key outside of them.
+        if target_depth == TREE_DEPTH
+            && self.has_bbox
             && (key.0[0] < self.min_key.0[0]
                 || key.0[0] > self.max_key.0[0]
                 || key.0[1] < self.min_key.0[1]
@@ -1356,12 +1364,6 @@ impl MortonStorage {
         {
             return None;
         }
-
-        let target_depth = if max_depth == 0 || max_depth >= TREE_DEPTH {
-            TREE_DEPTH
-        } else {
-            max_depth
-        };
 
         let target = MortonKey::from_key_at_depth(key, target_depth);
         if target_depth == TREE_DEPTH {

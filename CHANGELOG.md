@@ -2,6 +2,21 @@
 
 All notable changes to `octomap-rs` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- C++: the everyday OctoMap API for `OcTree`, `ColorOcTree` and `OcTreeStamped`: key-based functions (`coordToKey`, `keyToCoord`, `computeRayKeys`, `KeySet`, …), iterators with keys and a maximum depth, `point3d`/`Quaternion`/`pose6d` math, inserting with a sensor pose, `getRayIntersection`, copies, streams, and `OcTree(filename)`. CI runs the same test code against C++ OctoMap and compares every result.
+- `insert_scan` / `insertScan`: scan insertion with the rules of the ROS `octomap_server`.
+- `OcTree::leaves_at_depth`, `metric_bounds_f64`, `copy_sensor_model`, and `octree_mut()` on color and stamped trees.
+
+### Fixed
+- **ROS 2 node:** publishing the binary map rounded the probabilities of the live map to free/occupied. `to_ros_msg_binary` no longer changes the map.
+- **ROS 2 node:** the `colcon` build failed on ROS 2 Jazzy.
+- Searching at a depth below 16 missed coarse voxels that reach past the edge of the known map.
+
+### Changed
+- C++: `updateNode()` and `setNodeValue()` return the updated voxel instead of `bool`, file functions return `false` for unreadable files, and `insertPointCloudRays` ignores `maxrange`, all as in OctoMap.
+
 ## [0.1.2] - 2026-12-30
 
 ### Added

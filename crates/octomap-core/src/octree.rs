@@ -569,6 +569,56 @@ impl OcTree {
         points.iter().map(|&p| self.search(p)).collect()
     }
 
+    /// Metric bounds of all leaves in double precision, computed like upstream `getMetricMin/Max`.
+    pub fn metric_bounds_f64(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut min = [f64::MAX; 3];
+        let mut max = [f64::MIN; 3];
+        let mut any = false;
+        let mut add = |mk: MortonKey| {
+            let depth = mk.depth();
+            let half = self.grid.node_size(depth) / 2.0;
+            let key = mk.to_key();
+            for i in 0..3 {
+                let c = self.grid.key_to_coord_axis_at_depth(key.0[i], depth);
+                min[i] = min[i].min(c - half);
+                max[i] = max[i].max((c - half) + self.grid.node_size(depth));
+            }
+            any = true;
+        };
+        // Leaves at the edge of the key bounds decide the result, so only those need a visit.
+        if let Some((lo, hi)) = self.storage.bbox_keys() {
+            let mut touched = [false; 6];
+            for axis in 0..3 {
+                for (side, v) in [lo.0[axis], hi.0[axis]].into_iter().enumerate() {
+                    let (mut a, mut b) = (lo, hi);
+                    a.0[axis] = v;
+                    b.0[axis] = v;
+                    for (mk, _) in self.storage.iter_leaves_bbx_keys(a, b) {
+                        add(mk);
+                        touched[2 * axis + side] = true;
+                    }
+                }
+            }
+            if touched == [true; 6] {
+                return Some((min, max));
+            }
+        }
+        // The key bounds can be too large after deletions
+        for (mk, _) in self.storage.iter_leaves() {
+            add(mk);
+        }
+        any.then_some((min, max))
+    }
+
+    /// Copies sensor model and occupancy threshold from another tree, bit for bit.
+    pub fn copy_sensor_model(&mut self, other: &OcTree) {
+        self.occ_prob_thres_log = other.occ_prob_thres_log;
+        self.prob_hit_log = other.prob_hit_log;
+        self.prob_miss_log = other.prob_miss_log;
+        self.clamping_thres_min = other.clamping_thres_min;
+        self.clamping_thres_max = other.clamping_thres_max;
+    }
+
     /// Collects the leaves of the tree cut off at `max_depth` as `(key, depth, node)`, in no
     /// particular order. Nodes at `max_depth` that have children carry their highest child value.
     ///
@@ -584,34 +634,38 @@ impl OcTree {
         } else {
             max_depth.min(TREE_DEPTH)
         };
-        let (lo, hi) = bounds.unwrap_or((
-            OcTreeKey::new(0, 0, 0),
-            OcTreeKey::new(u16::MAX, u16::MAX, u16::MAX),
-        ));
-        if max_depth == TREE_DEPTH {
-            let map = |(mk, node): (MortonKey, VoxelNode)| (mk.to_key(), mk.depth(), node);
-            return match bounds {
-                None => self.iter_leaves().map(map).collect(),
-                Some(_) => self.iter_leaves_bbx_keys(lo, hi).map(map).collect(),
-            };
-        }
         let mut seen: HashSet<MortonKey, FxBuildHasher> = HashSet::with_hasher(FxBuildHasher);
-        // A coarse node can overlap the box although none of its leaves do.
-        let span = (1u32 << (TREE_DEPTH - max_depth)) as u16 - 1;
-        let grow =
-            |k: OcTreeKey, up: bool| OcTreeKey(k.0.map(|v| if up { v | span } else { v & !span }));
-        self.iter_leaves_bbx_keys(grow(lo, false), grow(hi, true))
-            .filter_map(|(mk, node)| {
-                if mk.depth() <= max_depth {
-                    return Some((mk.to_key(), mk.depth(), node));
-                }
-                let top = mk.ancestor_at_depth(max_depth);
-                if !seen.insert(top) {
-                    return None;
-                }
-                let key = top.to_key();
-                Some((key, max_depth, self.search_key(key, max_depth)?))
+        let cut = |(mk, node): (MortonKey, VoxelNode)| {
+            if mk.depth() <= max_depth {
+                return Some((mk.to_key(), mk.depth(), node));
+            }
+            let top = mk.ancestor_at_depth(max_depth);
+            if !seen.insert(top) {
+                return None;
+            }
+            let key = top.to_key();
+            Some((key, max_depth, self.search_key(key, max_depth)?))
+        };
+        let Some((lo, hi)) = bounds else {
+            return self.iter_leaves().filter_map(cut).collect();
+        };
+
+        // Like upstream, nodes above the finest level also count when they only touch the lower
+        // side of the box. A coarse node can overlap the box although none of its leaves do.
+        let span = ((1u32 << (TREE_DEPTH - max_depth)) - 1) as u16;
+        let search_lo = OcTreeKey(lo.0.map(|v| v.saturating_sub(1) & !span));
+        let search_hi = OcTreeKey(hi.0.map(|v| v | span));
+        let overlaps = |key: OcTreeKey, depth: u8| {
+            let size = 1u32 << (TREE_DEPTH - depth);
+            (0..3).all(|i| {
+                let first = u32::from(key.0[i]) & !(size - 1);
+                let last = if size == 1 { first } else { first + size };
+                u32::from(lo.0[i]) <= last && u32::from(hi.0[i]) >= first
             })
+        };
+        self.iter_leaves_bbx_keys(search_lo, search_hi)
+            .filter_map(cut)
+            .filter(|&(key, depth, _)| overlaps(key, depth))
             .collect()
     }
 
@@ -1879,5 +1933,149 @@ mod tests {
             false,
         );
         assert!(tree.search(Vec3A::new(0.95, 0.15, 0.15)).is_none());
+    }
+
+    fn wavy_scan(n: usize) -> Vec<Vec3A> {
+        (0..n)
+            .map(|i| {
+                let a = i as f32 * 0.37;
+                let r = 1.0 + (i % 23) as f32 * 0.2;
+                Vec3A::new(
+                    r * libm::cosf(a),
+                    r * libm::sinf(a),
+                    libm::sinf(i as f32 * 0.011),
+                )
+            })
+            .collect()
+    }
+
+    /// Map contents without pruning differences: every finest voxel is searched by key.
+    fn full_bytes(tree: &mut OcTree) -> Vec<u8> {
+        tree.prune();
+        tree.to_ros_msg_full()
+    }
+
+    /// `OctomapServer::insertScan` written out with plain key sets.
+    fn reference_insert_scan(
+        tree: &mut OcTree,
+        ground: &[Vec3A],
+        points: &[Vec3A],
+        origin: Vec3A,
+        max_range: f64,
+    ) {
+        let (mut free, mut occupied) = (HashSet::new(), HashSet::new());
+        let clip = |p: Vec3A| {
+            let d = p - origin;
+            let len = libm::sqrt(f64::from(d.x * d.x + d.y * d.y + d.z * d.z));
+            (max_range > 0.0 && len > max_range)
+                .then(|| origin + d / (len as f32) * (max_range as f32))
+        };
+        for &p in ground {
+            let mut ray = Vec::new();
+            if tree.compute_ray_keys(origin, clip(p).unwrap_or(p), &mut ray) {
+                free.extend(ray);
+            }
+        }
+        for &p in points {
+            let clipped = clip(p);
+            let end = clipped.unwrap_or(p);
+            let mut ray = Vec::new();
+            if tree.compute_ray_keys(origin, end, &mut ray) {
+                free.extend(ray);
+            }
+            if let Some(key) = tree.grid().coord_to_key_checked(end) {
+                if clipped.is_some() {
+                    free.insert(key);
+                } else {
+                    occupied.insert(key);
+                }
+            }
+        }
+        for &k in free.difference(&occupied) {
+            tree.update_node(k, false, false);
+        }
+        for &k in &occupied {
+            tree.update_node(k, true, false);
+        }
+    }
+
+    #[test]
+    fn test_insert_scan_follows_octomap_server() {
+        let origin = Vec3A::new(0.03, -0.02, 0.4);
+        // Below and above the size where insertion runs in parallel
+        for n in [150, 6000] {
+            let points = wavy_scan(n);
+            let ground: Vec<Vec3A> = wavy_scan(n / 2)
+                .iter()
+                .map(|p| Vec3A::new(p.x * 0.9, p.y * 1.1, -0.3))
+                .collect();
+            for max_range in [-1.0, 2.5] {
+                let mut fast = OcTree::new(0.1);
+                let mut reference = OcTree::new(0.1);
+                for _ in 0..2 {
+                    fast.insert_scan(&ground, &points, origin, max_range);
+                    reference_insert_scan(&mut reference, &ground, &points, origin, max_range);
+                }
+                assert!(fast.len() > 100);
+                assert_eq!(
+                    full_bytes(&mut fast),
+                    full_bytes(&mut reference),
+                    "n = {n}, max_range = {max_range}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_coarse_search_reaches_past_the_map_edge() {
+        let mut tree = OcTree::new(0.1);
+        let key = OcTreeKey::new(32768, 32768, 32768);
+        tree.update_node(key, true, false);
+        // Another voxel in the same coarse node, outside the finest-level bounds
+        let neighbor = OcTreeKey::new(32771, 32770, 32769);
+        assert!(tree.search_key(neighbor, 16).is_none());
+        assert!(tree.search_key(neighbor, 0).is_none());
+        for depth in 1..=14 {
+            assert!(tree.search_key(neighbor, depth).is_some(), "depth {depth}");
+        }
+    }
+
+    #[test]
+    fn test_binary_message_leaves_the_map_unchanged() {
+        let mut tree = OcTree::new(0.1);
+        tree.insert_scan(&[], &wavy_scan(500), Vec3A::ZERO, -1.0);
+        let before = tree.to_ros_msg_full();
+        let message = tree.to_ros_msg_binary();
+        assert_eq!(tree.to_ros_msg_full(), before);
+        let decoded = OcTree::from_ros_msg_binary(0.1, &message).unwrap();
+        for (key, node) in tree.leaves_at_depth(0, None).iter().map(|l| (l.0, l.2)) {
+            let other = decoded.search_key(key, 0).unwrap();
+            assert_eq!(
+                tree.is_node_occupied(&node),
+                decoded.is_node_occupied(&other)
+            );
+        }
+    }
+
+    #[test]
+    fn test_leaves_at_depth_covers_the_tree_once() {
+        let mut tree = OcTree::new(0.1);
+        tree.insert_scan(&[], &wavy_scan(2000), Vec3A::ZERO, -1.0);
+        assert_eq!(tree.leaves_at_depth(0, None).len(), tree.num_leaf_nodes());
+        for depth in [1, 8, 13, 15, 16] {
+            let nodes = tree.leaves_at_depth(depth, None);
+            let keys: HashSet<(OcTreeKey, u8)> = nodes.iter().map(|n| (n.0, n.1)).collect();
+            assert_eq!(keys.len(), nodes.len());
+            for (key, d, node) in nodes {
+                assert!(d <= depth);
+                assert_eq!(tree.search_key(key, d).unwrap().log_odds, node.log_odds);
+            }
+        }
+        // A one-voxel box returns the coarse node around it, even beside the map's own voxels
+        let mut single = OcTree::new(0.1);
+        single.update_node(OcTreeKey::new(32768, 32768, 32768), true, false);
+        let probe = OcTreeKey::new(32771, 32771, 32771);
+        assert_eq!(single.leaves_at_depth(14, Some((probe, probe))).len(), 1);
+        assert!(single.leaves_at_depth(16, Some((probe, probe))).is_empty());
     }
 }

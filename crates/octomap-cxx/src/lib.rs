@@ -1,9 +1,12 @@
 //! Safe zero-overhead C++ FFI bridge exposing `OcTree` and `ColorOcTree` to C++ / ROS 2 / MoveIt.
 
+use bytemuck::TransparentWrapper;
 use glam::Vec3A;
-use octomap_core::{Color, ColorOcTree, EsdfGrid, OcTree, OcTreeStamped};
+use octomap_core::{Color, ColorOcTree, EsdfGrid, OcTree, OcTreeKey, OcTreeStamped};
 
 /// Opaque Rust handle exposed across the C++ boundary as `octomap_rs::OcTreeRs`.
+#[derive(TransparentWrapper)]
+#[repr(transparent)]
 pub struct OcTreeRs {
     inner: OcTree,
 }
@@ -34,6 +37,15 @@ mod ffi {
         size: f32,
         log_odds: f32,
         depth: u8,
+    }
+
+    /// A leaf (or a node at the requested depth) as `(center key, depth, log-odds)`.
+    /// `extra` holds `0x00RRGGBB` for color trees and the timestamp for stamped trees.
+    struct LeafKey {
+        key: [u16; 3],
+        depth: u8,
+        log_odds: f32,
+        extra: u32,
     }
 
     /// One change-detection record: a finest-level voxel key and whether the voxel was newly created.
@@ -296,6 +308,79 @@ mod ffi {
             max_xyz: [f32; 3],
         ) -> Vec<LeafInfo>;
 
+        // ---- Key-based access and settings (shared by all tree types) ----
+
+        fn search_key(self: &OcTreeRs, key: [u16; 3], depth: u8, out_log_odds: &mut f32) -> bool;
+        fn update_node_key(
+            self: &mut OcTreeRs,
+            key: [u16; 3],
+            occupied: bool,
+            lazy_eval: bool,
+        ) -> f32;
+        fn update_node_log_odds_key(
+            self: &mut OcTreeRs,
+            key: [u16; 3],
+            log_odds_update: f32,
+            lazy_eval: bool,
+        ) -> f32;
+        fn set_node_value_key(
+            self: &mut OcTreeRs,
+            key: [u16; 3],
+            log_odds_value: f32,
+            lazy_eval: bool,
+        ) -> f32;
+        fn delete_node_key(self: &mut OcTreeRs, key: [u16; 3], depth: u8) -> bool;
+
+        /// Appends the keys traversed from origin to end (excluding end) as flat `[kx, ky, kz, ...]`.
+        fn compute_ray_keys(
+            self: &OcTreeRs,
+            origin: [f32; 3],
+            end: [f32; 3],
+            out: &mut Vec<u16>,
+        ) -> bool;
+
+        /// Leaves of the tree cut off at `max_depth` (`0` = all), unordered.
+        fn collect_leaf_keys(self: &OcTreeRs, max_depth: u8) -> Vec<LeafKey>;
+        /// Same, restricted to nodes overlapping the inclusive key box.
+        fn collect_leaf_keys_bbx(
+            self: &OcTreeRs,
+            min_key: [u16; 3],
+            max_key: [u16; 3],
+            max_depth: u8,
+        ) -> Vec<LeafKey>;
+
+        /// Metric bounds in double precision (all zero for an empty tree).
+        fn metric_bounds(self: &OcTreeRs, out_min: &mut [f64; 3], out_max: &mut [f64; 3]) -> bool;
+
+        fn occupancy_thres_log(self: &OcTreeRs) -> f32;
+        fn prob_hit_log(self: &OcTreeRs) -> f32;
+        fn prob_miss_log(self: &OcTreeRs) -> f32;
+        fn clamping_thres_min_log(self: &OcTreeRs) -> f32;
+        fn clamping_thres_max_log(self: &OcTreeRs) -> f32;
+        /// Copies sensor model and occupancy threshold (exact log-odds) from another tree.
+        fn copy_sensor_model(self: &mut OcTreeRs, other: &OcTreeRs);
+        fn set_resolution(self: &mut OcTreeRs, resolution: f64) -> Result<()>;
+        fn clone_octree(tree: &OcTreeRs) -> Box<OcTreeRs>;
+
+        /// In-memory `.bt` / `.ot` files (with header).
+        fn octree_from_bt_bytes(data: &[u8]) -> Result<Box<OcTreeRs>>;
+        fn octree_from_ot_bytes(data: &[u8]) -> Result<Box<OcTreeRs>>;
+        fn to_bt_bytes_const(self: &OcTreeRs) -> Vec<u8>;
+        fn to_ot_bytes(self: &OcTreeRs) -> Vec<u8>;
+
+        /// Decodes a binary `octomap_msgs/msg/Octomap.data` payload (`binary = true`).
+        fn octree_from_ros_msg_binary(resolution: f64, data: &[u8]) -> Result<Box<OcTreeRs>>;
+
+        /// Inserts one scan with the rules of the ROS `octomap_server`: rays to `ground` points only
+        /// clear space, and clipped rays also clear their last voxel. Flat `[x, y, z, ...]`.
+        fn insert_scan(
+            self: &mut OcTreeRs,
+            ground: &[f32],
+            points: &[f32],
+            origin: [f32; 3],
+            max_range: f64,
+        );
+
         // ---- EsdfGridRs ----
 
         /// Queries nearest-voxel ESDF distance at `(x, y, z)`.
@@ -363,6 +448,29 @@ mod ffi {
 
         /// Returns latest update timestamp.
         fn last_update_time(self: &OcTreeStampedRs) -> u32;
+
+        /// Occupancy tree behind the stamped tree. The mutable one is for settings only.
+        fn stamped_tree(self: &OcTreeStampedRs) -> &OcTreeRs;
+        fn stamped_tree_mut(self: &mut OcTreeStampedRs) -> &mut OcTreeRs;
+        fn search_stamped_key(
+            self: &OcTreeStampedRs,
+            key: [u16; 3],
+            depth: u8,
+            out_log_odds: &mut f32,
+            out_timestamp: &mut u32,
+        ) -> bool;
+        fn update_node_stamped_key(
+            self: &mut OcTreeStampedRs,
+            key: [u16; 3],
+            occupied: bool,
+            timestamp: u32,
+            lazy_eval: bool,
+        ) -> f32;
+        fn collect_stamped_leaf_keys(self: &OcTreeStampedRs, max_depth: u8) -> Vec<LeafKey>;
+        fn clear_stamped(self: &mut OcTreeStampedRs);
+        fn prune_stamped(self: &mut OcTreeStampedRs);
+        fn update_stamped_inner_occupancy(self: &mut OcTreeStampedRs);
+        fn clone_stamped(tree: &OcTreeStampedRs) -> Box<OcTreeStampedRs>;
 
         // ---- ColorOcTreeRs ----
 
@@ -455,6 +563,55 @@ mod ffi {
 
         /// Returns number of nodes with explicit RGB colors stored.
         fn num_colored_nodes(self: &ColorOcTreeRs) -> usize;
+
+        /// Occupancy tree behind the color tree. The mutable one is for settings only.
+        fn color_tree(self: &ColorOcTreeRs) -> &OcTreeRs;
+        fn color_tree_mut(self: &mut ColorOcTreeRs) -> &mut OcTreeRs;
+        fn search_color_key(
+            self: &ColorOcTreeRs,
+            key: [u16; 3],
+            depth: u8,
+            out_log_odds: &mut f32,
+            out_rgb: &mut [u8; 3],
+        ) -> bool;
+        fn update_color_node_key(
+            self: &mut ColorOcTreeRs,
+            key: [u16; 3],
+            occupied: bool,
+            lazy_eval: bool,
+        ) -> f32;
+        fn update_color_node_log_odds_key(
+            self: &mut ColorOcTreeRs,
+            key: [u16; 3],
+            log_odds_update: f32,
+            lazy_eval: bool,
+        ) -> f32;
+        fn set_color_node_value_key(
+            self: &mut ColorOcTreeRs,
+            key: [u16; 3],
+            log_odds_value: f32,
+            lazy_eval: bool,
+        ) -> f32;
+        /// `mode`: 0 = set, 1 = average, 2 = integrate. Returns `false` for unknown voxels.
+        fn change_node_color_key(
+            self: &mut ColorOcTreeRs,
+            key: [u16; 3],
+            rgb: [u8; 3],
+            mode: u8,
+        ) -> bool;
+        /// Inserts points without colors.
+        fn insert_uncolored_point_cloud(
+            self: &mut ColorOcTreeRs,
+            xyz: &[f32],
+            origin: [f32; 3],
+            max_range: f64,
+            lazy_eval: bool,
+            discretize: bool,
+        );
+        fn collect_color_leaf_keys(self: &ColorOcTreeRs, max_depth: u8) -> Vec<LeafKey>;
+        fn clear_color(self: &mut ColorOcTreeRs);
+        fn expand_color(self: &mut ColorOcTreeRs);
+        fn clone_color(tree: &ColorOcTreeRs) -> Box<ColorOcTreeRs>;
     }
 }
 
@@ -1179,6 +1336,340 @@ impl ColorOcTreeRs {
 
     fn num_colored_nodes(&self) -> usize {
         self.inner.num_colored_nodes()
+    }
+}
+
+// ---- Key-based access, settings and copies ----
+
+fn vec3(a: [f32; 3]) -> Vec3A {
+    Vec3A::from_array(a)
+}
+
+fn to_points(xyz: &[f32]) -> Vec<Vec3A> {
+    let (chunks, _) = xyz.as_chunks::<3>();
+    chunks.iter().map(|&c| vec3(c)).collect()
+}
+
+fn leaf_key(key: OcTreeKey, depth: u8, log_odds: f32, extra: u32) -> ffi::LeafKey {
+    ffi::LeafKey {
+        key: key.0,
+        depth,
+        log_odds,
+        extra,
+    }
+}
+
+fn pack_rgb(c: Color) -> u32 {
+    u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b)
+}
+
+fn clone_octree(tree: &OcTreeRs) -> Box<OcTreeRs> {
+    Box::new(OcTreeRs {
+        inner: tree.inner.clone(),
+    })
+}
+
+fn clone_color(tree: &ColorOcTreeRs) -> Box<ColorOcTreeRs> {
+    Box::new(ColorOcTreeRs {
+        inner: tree.inner.clone(),
+    })
+}
+
+fn clone_stamped(tree: &OcTreeStampedRs) -> Box<OcTreeStampedRs> {
+    Box::new(OcTreeStampedRs {
+        inner: tree.inner.clone(),
+    })
+}
+
+fn octree_from_bt_bytes(data: &[u8]) -> Result<Box<OcTreeRs>, String> {
+    let inner = OcTree::from_bt_bytes(data).map_err(|e| e.to_string())?;
+    Ok(Box::new(OcTreeRs { inner }))
+}
+
+fn octree_from_ot_bytes(data: &[u8]) -> Result<Box<OcTreeRs>, String> {
+    let inner = OcTree::from_ot_bytes(data).map_err(|e| e.to_string())?;
+    Ok(Box::new(OcTreeRs { inner }))
+}
+
+fn octree_from_ros_msg_binary(resolution: f64, data: &[u8]) -> Result<Box<OcTreeRs>, String> {
+    let inner = OcTree::from_ros_msg_binary(resolution, data).map_err(|e| e.to_string())?;
+    Ok(Box::new(OcTreeRs { inner }))
+}
+
+impl OcTreeRs {
+    fn search_key(&self, key: [u16; 3], depth: u8, out_log_odds: &mut f32) -> bool {
+        let node = self.inner.search_key(OcTreeKey(key), depth);
+        if let Some(n) = node {
+            *out_log_odds = n.log_odds;
+        }
+        node.is_some()
+    }
+
+    fn update_node_key(&mut self, key: [u16; 3], occupied: bool, lazy_eval: bool) -> f32 {
+        self.inner
+            .update_node(OcTreeKey(key), occupied, lazy_eval)
+            .log_odds
+    }
+
+    fn update_node_log_odds_key(&mut self, key: [u16; 3], update: f32, lazy_eval: bool) -> f32 {
+        self.inner
+            .update_node_log_odds(OcTreeKey(key), update, lazy_eval)
+            .log_odds
+    }
+
+    fn set_node_value_key(&mut self, key: [u16; 3], value: f32, lazy_eval: bool) -> f32 {
+        self.inner
+            .set_node_value(OcTreeKey(key), value, lazy_eval)
+            .log_odds
+    }
+
+    fn delete_node_key(&mut self, key: [u16; 3], depth: u8) -> bool {
+        self.inner.delete_node(OcTreeKey(key), depth)
+    }
+
+    fn compute_ray_keys(&self, origin: [f32; 3], end: [f32; 3], out: &mut Vec<u16>) -> bool {
+        let mut keys = Vec::new();
+        let ok = self
+            .inner
+            .compute_ray_keys(vec3(origin), vec3(end), &mut keys);
+        out.extend(keys.iter().flat_map(|k| k.0));
+        ok
+    }
+
+    fn collect_leaf_keys(&self, max_depth: u8) -> Vec<ffi::LeafKey> {
+        let leaves = self.inner.leaves_at_depth(max_depth, None);
+        leaves
+            .into_iter()
+            .map(|(k, d, n)| leaf_key(k, d, n.log_odds, 0))
+            .collect()
+    }
+
+    fn collect_leaf_keys_bbx(
+        &self,
+        min_key: [u16; 3],
+        max_key: [u16; 3],
+        max_depth: u8,
+    ) -> Vec<ffi::LeafKey> {
+        let bounds = Some((OcTreeKey(min_key), OcTreeKey(max_key)));
+        let leaves = self.inner.leaves_at_depth(max_depth, bounds);
+        leaves
+            .into_iter()
+            .map(|(k, d, n)| leaf_key(k, d, n.log_odds, 0))
+            .collect()
+    }
+
+    fn metric_bounds(&self, out_min: &mut [f64; 3], out_max: &mut [f64; 3]) -> bool {
+        let bounds = self.inner.metric_bounds_f64();
+        let (min, max) = bounds.unwrap_or(([0.0; 3], [0.0; 3]));
+        *out_min = min;
+        *out_max = max;
+        bounds.is_some()
+    }
+
+    fn occupancy_thres_log(&self) -> f32 {
+        self.inner.occupancy_thres_log()
+    }
+
+    fn prob_hit_log(&self) -> f32 {
+        self.inner.prob_hit_log()
+    }
+
+    fn prob_miss_log(&self) -> f32 {
+        self.inner.prob_miss_log()
+    }
+
+    fn clamping_thres_min_log(&self) -> f32 {
+        self.inner.clamping_thres_min_log()
+    }
+
+    fn clamping_thres_max_log(&self) -> f32 {
+        self.inner.clamping_thres_max_log()
+    }
+
+    fn copy_sensor_model(&mut self, other: &OcTreeRs) {
+        self.inner.copy_sensor_model(&other.inner);
+    }
+
+    fn set_resolution(&mut self, resolution: f64) -> Result<(), String> {
+        validate_resolution(resolution)?;
+        self.inner.set_resolution(resolution);
+        Ok(())
+    }
+
+    fn to_bt_bytes_const(&self) -> Vec<u8> {
+        self.inner.to_bt_bytes_const()
+    }
+
+    fn to_ot_bytes(&self) -> Vec<u8> {
+        self.inner.to_ot_bytes()
+    }
+
+    fn insert_scan(&mut self, ground: &[f32], points: &[f32], origin: [f32; 3], max_range: f64) {
+        self.inner.insert_scan(
+            &to_points(ground),
+            &to_points(points),
+            vec3(origin),
+            max_range,
+        );
+    }
+}
+
+impl OcTreeStampedRs {
+    fn stamped_tree(&self) -> &OcTreeRs {
+        OcTreeRs::wrap_ref(self.inner.octree())
+    }
+
+    fn stamped_tree_mut(&mut self) -> &mut OcTreeRs {
+        OcTreeRs::wrap_mut(self.inner.octree_mut())
+    }
+
+    fn search_stamped_key(
+        &self,
+        key: [u16; 3],
+        depth: u8,
+        out_log_odds: &mut f32,
+        out_timestamp: &mut u32,
+    ) -> bool {
+        let found = self.inner.search_key(OcTreeKey(key), depth);
+        if let Some(n) = found {
+            *out_log_odds = n.node.log_odds;
+            *out_timestamp = n.timestamp;
+        }
+        found.is_some()
+    }
+
+    fn update_node_stamped_key(
+        &mut self,
+        key: [u16; 3],
+        occupied: bool,
+        timestamp: u32,
+        lazy_eval: bool,
+    ) -> f32 {
+        let key = OcTreeKey(key);
+        let updated = self
+            .inner
+            .update_node_stamped(key, occupied, timestamp, lazy_eval);
+        updated.node.log_odds
+    }
+
+    fn collect_stamped_leaf_keys(&self, max_depth: u8) -> Vec<ffi::LeafKey> {
+        let leaves = self.inner.octree().leaves_at_depth(max_depth, None);
+        leaves
+            .into_iter()
+            .map(|(k, d, n)| {
+                let ts = self.inner.search_key(k, d).map_or(0, |s| s.timestamp);
+                leaf_key(k, d, n.log_odds, ts)
+            })
+            .collect()
+    }
+
+    fn clear_stamped(&mut self) {
+        self.inner.clear();
+    }
+
+    fn prune_stamped(&mut self) {
+        self.inner.prune();
+    }
+
+    fn update_stamped_inner_occupancy(&mut self) {
+        self.inner.update_inner_occupancy();
+    }
+}
+
+impl ColorOcTreeRs {
+    fn color_tree(&self) -> &OcTreeRs {
+        OcTreeRs::wrap_ref(self.inner.octree())
+    }
+
+    fn color_tree_mut(&mut self) -> &mut OcTreeRs {
+        OcTreeRs::wrap_mut(self.inner.octree_mut())
+    }
+
+    fn search_color_key(
+        &self,
+        key: [u16; 3],
+        depth: u8,
+        out_log_odds: &mut f32,
+        out_rgb: &mut [u8; 3],
+    ) -> bool {
+        let found = self.inner.search_key(OcTreeKey(key), depth);
+        if let Some(n) = found {
+            *out_log_odds = n.node.log_odds;
+            *out_rgb = [n.color.r, n.color.g, n.color.b];
+        }
+        found.is_some()
+    }
+
+    fn update_color_node_key(&mut self, key: [u16; 3], occupied: bool, lazy_eval: bool) -> f32 {
+        let updated = self.inner.update_node(OcTreeKey(key), occupied, lazy_eval);
+        updated.node.log_odds
+    }
+
+    fn update_color_node_log_odds_key(
+        &mut self,
+        key: [u16; 3],
+        update: f32,
+        lazy_eval: bool,
+    ) -> f32 {
+        let updated = self
+            .inner
+            .update_node_log_odds(OcTreeKey(key), update, lazy_eval);
+        updated.node.log_odds
+    }
+
+    fn set_color_node_value_key(&mut self, key: [u16; 3], value: f32, lazy_eval: bool) -> f32 {
+        let updated = self.inner.set_node_value(OcTreeKey(key), value, lazy_eval);
+        updated.node.log_odds
+    }
+
+    fn change_node_color_key(&mut self, key: [u16; 3], rgb: [u8; 3], mode: u8) -> bool {
+        let key = OcTreeKey(key);
+        let [r, g, b] = rgb;
+        match mode {
+            0 => self.inner.set_node_color(key, r, g, b),
+            1 => self.inner.average_node_color(key, r, g, b),
+            _ => self.inner.integrate_node_color(key, r, g, b),
+        }
+        .is_some()
+    }
+
+    fn insert_uncolored_point_cloud(
+        &mut self,
+        xyz: &[f32],
+        origin: [f32; 3],
+        max_range: f64,
+        lazy_eval: bool,
+        discretize: bool,
+    ) {
+        self.inner.insert_point_cloud(
+            &to_points(xyz),
+            vec3(origin),
+            max_range,
+            lazy_eval,
+            discretize,
+        );
+    }
+
+    fn collect_color_leaf_keys(&self, max_depth: u8) -> Vec<ffi::LeafKey> {
+        let leaves = self.inner.octree().leaves_at_depth(max_depth, None);
+        leaves
+            .into_iter()
+            .map(|(k, d, n)| {
+                let color = self
+                    .inner
+                    .search_key(k, d)
+                    .map_or(Color::UNSET, |c| c.color);
+                leaf_key(k, d, n.log_odds, pack_rgb(color))
+            })
+            .collect()
+    }
+
+    fn clear_color(&mut self) {
+        self.inner.clear();
+    }
+
+    fn expand_color(&mut self) {
+        self.inner.expand();
     }
 }
 

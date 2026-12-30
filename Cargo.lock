@@ -561,6 +561,7 @@ dependencies = [
 name = "octomap-cxx"
 version = "0.1.2"
 dependencies = [
+ "bytemuck",
  "cxx",
  "cxx-build",
  "glam",

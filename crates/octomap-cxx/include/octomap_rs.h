@@ -886,6 +886,7 @@ std::size_t align_of() {
 
 namespace octomap_rs {
   struct LeafInfo;
+  struct LeafKey;
   struct ChangedKey;
   struct OcTreeRs;
   struct ColorOcTreeRs;
@@ -908,6 +909,20 @@ struct LeafInfo final {
   using IsRelocatable = ::std::true_type;
 };
 #endif // CXXBRIDGE1_STRUCT_octomap_rs$LeafInfo
+
+#ifndef CXXBRIDGE1_STRUCT_octomap_rs$LeafKey
+#define CXXBRIDGE1_STRUCT_octomap_rs$LeafKey
+// A leaf (or a node at the requested depth) as `(center key, depth, log-odds)`.
+// `extra` holds `0x00RRGGBB` for color trees and the timestamp for stamped trees.
+struct LeafKey final {
+  ::std::array<::std::uint16_t, 3> key;
+  ::std::uint8_t depth CXX_DEFAULT_VALUE(0);
+  float log_odds CXX_DEFAULT_VALUE(0);
+  ::std::uint32_t extra CXX_DEFAULT_VALUE(0);
+
+  using IsRelocatable = ::std::true_type;
+};
+#endif // CXXBRIDGE1_STRUCT_octomap_rs$LeafKey
 
 #ifndef CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
 #define CXXBRIDGE1_STRUCT_octomap_rs$ChangedKey
@@ -1050,6 +1065,41 @@ struct OcTreeRs final : public ::rust::Opaque {
   ::rust::Vec<::octomap_rs::LeafInfo> collect_leaves() const noexcept;
 
   ::rust::Vec<::octomap_rs::LeafInfo> collect_leaves_bbx(::std::array<float, 3> min_xyz, ::std::array<float, 3> max_xyz) const noexcept;
+  bool search_key(::std::array<::std::uint16_t, 3> key, ::std::uint8_t depth, float &out_log_odds) const noexcept;
+  float update_node_key(::std::array<::std::uint16_t, 3> key, bool occupied, bool lazy_eval) noexcept;
+  float update_node_log_odds_key(::std::array<::std::uint16_t, 3> key, float log_odds_update, bool lazy_eval) noexcept;
+  float set_node_value_key(::std::array<::std::uint16_t, 3> key, float log_odds_value, bool lazy_eval) noexcept;
+  bool delete_node_key(::std::array<::std::uint16_t, 3> key, ::std::uint8_t depth) noexcept;
+
+  // Appends the keys traversed from origin to end (excluding end) as flat `[kx, ky, kz, ...]`.
+  bool compute_ray_keys(::std::array<float, 3> origin, ::std::array<float, 3> end, ::rust::Vec<::std::uint16_t> &out) const noexcept;
+
+  // Leaves of the tree cut off at `max_depth` (`0` = all), unordered.
+  ::rust::Vec<::octomap_rs::LeafKey> collect_leaf_keys(::std::uint8_t max_depth) const noexcept;
+
+  // Same, restricted to nodes overlapping the inclusive key box.
+  ::rust::Vec<::octomap_rs::LeafKey> collect_leaf_keys_bbx(::std::array<::std::uint16_t, 3> min_key, ::std::array<::std::uint16_t, 3> max_key, ::std::uint8_t max_depth) const noexcept;
+
+  // Metric bounds in double precision (all zero for an empty tree).
+  bool metric_bounds(::std::array<double, 3> &out_min, ::std::array<double, 3> &out_max) const noexcept;
+
+  float occupancy_thres_log() const noexcept;
+  float prob_hit_log() const noexcept;
+  float prob_miss_log() const noexcept;
+  float clamping_thres_min_log() const noexcept;
+  float clamping_thres_max_log() const noexcept;
+
+  // Copies sensor model and occupancy threshold (exact log-odds) from another tree.
+  void copy_sensor_model(::octomap_rs::OcTreeRs const &other) noexcept;
+
+  void set_resolution(double resolution);
+  ::rust::Vec<::std::uint8_t> to_bt_bytes_const() const noexcept;
+  ::rust::Vec<::std::uint8_t> to_ot_bytes() const noexcept;
+
+  // Inserts one scan with the rules of the ROS `octomap_server`: rays to `ground` points only
+  // clear space, and clipped rays also clear their last voxel. Flat `[x, y, z, ...]`.
+  void insert_scan(::rust::Slice<float const> ground, ::rust::Slice<float const> points, ::std::array<float, 3> origin, double max_range) noexcept;
+
   ~OcTreeRs() = delete;
 
 private:
@@ -1100,6 +1150,24 @@ struct ColorOcTreeRs final : public ::rust::Opaque {
   // Returns number of nodes with explicit RGB colors stored.
   ::std::size_t num_colored_nodes() const noexcept;
 
+  // Occupancy tree behind the color tree. The mutable one is for settings only.
+  ::octomap_rs::OcTreeRs const &color_tree() const noexcept;
+
+  ::octomap_rs::OcTreeRs &color_tree_mut() noexcept;
+  bool search_color_key(::std::array<::std::uint16_t, 3> key, ::std::uint8_t depth, float &out_log_odds, ::std::array<::std::uint8_t, 3> &out_rgb) const noexcept;
+  float update_color_node_key(::std::array<::std::uint16_t, 3> key, bool occupied, bool lazy_eval) noexcept;
+  float update_color_node_log_odds_key(::std::array<::std::uint16_t, 3> key, float log_odds_update, bool lazy_eval) noexcept;
+  float set_color_node_value_key(::std::array<::std::uint16_t, 3> key, float log_odds_value, bool lazy_eval) noexcept;
+
+  // `mode`: 0 = set, 1 = average, 2 = integrate. Returns `false` for unknown voxels.
+  bool change_node_color_key(::std::array<::std::uint16_t, 3> key, ::std::array<::std::uint8_t, 3> rgb, ::std::uint8_t mode) noexcept;
+
+  // Inserts points without colors.
+  void insert_uncolored_point_cloud(::rust::Slice<float const> xyz, ::std::array<float, 3> origin, double max_range, bool lazy_eval, bool discretize) noexcept;
+
+  ::rust::Vec<::octomap_rs::LeafKey> collect_color_leaf_keys(::std::uint8_t max_depth) const noexcept;
+  void clear_color() noexcept;
+  void expand_color() noexcept;
   ~ColorOcTreeRs() = delete;
 
 private:
@@ -1158,6 +1226,16 @@ struct OcTreeStampedRs final : public ::rust::Opaque {
   // Returns latest update timestamp.
   ::std::uint32_t last_update_time() const noexcept;
 
+  // Occupancy tree behind the stamped tree. The mutable one is for settings only.
+  ::octomap_rs::OcTreeRs const &stamped_tree() const noexcept;
+
+  ::octomap_rs::OcTreeRs &stamped_tree_mut() noexcept;
+  bool search_stamped_key(::std::array<::std::uint16_t, 3> key, ::std::uint8_t depth, float &out_log_odds, ::std::uint32_t &out_timestamp) const noexcept;
+  float update_node_stamped_key(::std::array<::std::uint16_t, 3> key, bool occupied, ::std::uint32_t timestamp, bool lazy_eval) noexcept;
+  ::rust::Vec<::octomap_rs::LeafKey> collect_stamped_leaf_keys(::std::uint8_t max_depth) const noexcept;
+  void clear_stamped() noexcept;
+  void prune_stamped() noexcept;
+  void update_stamped_inner_occupancy() noexcept;
   ~OcTreeStampedRs() = delete;
 
 private:
@@ -1189,17 +1267,31 @@ bool set_num_threads(::std::size_t num_threads) noexcept;
 // Decodes a full-probability `octomap_msgs/msg/Octomap.data` payload (`binary = false`).
 ::rust::Box<::octomap_rs::OcTreeRs> octree_from_ros_msg_full(double resolution, ::rust::Slice<::std::uint8_t const> data);
 
+::rust::Box<::octomap_rs::OcTreeRs> clone_octree(::octomap_rs::OcTreeRs const &tree) noexcept;
+
+// In-memory `.bt` / `.ot` files (with header).
+::rust::Box<::octomap_rs::OcTreeRs> octree_from_bt_bytes(::rust::Slice<::std::uint8_t const> data);
+
+::rust::Box<::octomap_rs::OcTreeRs> octree_from_ot_bytes(::rust::Slice<::std::uint8_t const> data);
+
+// Decodes a binary `octomap_msgs/msg/Octomap.data` payload (`binary = true`).
+::rust::Box<::octomap_rs::OcTreeRs> octree_from_ros_msg_binary(double resolution, ::rust::Slice<::std::uint8_t const> data);
+
 // Creates a new empty `OcTreeStampedRs` with temporal decay support.
 ::rust::Box<::octomap_rs::OcTreeStampedRs> new_stamped_octree(double resolution);
 
 // Loads an `OcTreeStampedRs` from an `.ot` file (`id OcTreeStamped`).
 ::rust::Box<::octomap_rs::OcTreeStampedRs> read_stamped_ot_file(::rust::Str path);
 
+::rust::Box<::octomap_rs::OcTreeStampedRs> clone_stamped(::octomap_rs::OcTreeStampedRs const &tree) noexcept;
+
 // Creates a new empty RGB `ColorOcTreeRs` with the specified `resolution` (meters).
 ::rust::Box<::octomap_rs::ColorOcTreeRs> new_color_octree(double resolution);
 
 // Loads a `ColorOcTreeRs` from an upstream-compatible `.ot` file (`id ColorOcTree`).
 ::rust::Box<::octomap_rs::ColorOcTreeRs> read_color_ot_file(::rust::Str path);
+
+::rust::Box<::octomap_rs::ColorOcTreeRs> clone_color(::octomap_rs::ColorOcTreeRs const &tree) noexcept;
 } // namespace octomap_rs
 
 #ifdef __clang__
