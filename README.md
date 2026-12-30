@@ -14,6 +14,13 @@ CI compares all of this with upstream on every commit: maps, `.bt`/`.ot` files a
 
 **Real robot data** (ETH Zurich RSL GrandTour, ANYmal D, 200 Livox scans at 10 Hz, 5 cm): C++ OctoMap needs **316 ms per scan** and `octomap-rs` takes **53 ms on one core** and **11 ms on eight**, with **61–64% less RAM**. In a simulated 10 Hz subscriber with a one-scan queue, based on these insertion times, C++ drops **68%** of scans at 5 cm and `octomap-rs` drops none. The 68% applies only at 5 cm: at 10 cm, C++ drops 15%. Both build the same map: 32,875,848 nodes.
 
+**Whole ROS 2 server**, from receiving a scan to having sent all maps, with default settings (simulated scans, AMD x86, ROS 2 Jazzy):
+
+| Scene | `octomap_server` | `octomap_rs_server`, 1 core | `octomap_rs_server`, 4 cores |
+| :--- | ---: | ---: | ---: |
+| Indoor, 5 cm | 475 ms | **81 ms** (5.9×) | **32 ms** (14.8×) |
+| Outdoor, 10 cm | 2,427 ms | **427 ms** (5.7×) | **211 ms** (11.5×) |
+
 ![Speedup vs C++ OctoMap 1.10](docs/assets/speedup.svg)
 
 ![Peak memory vs C++ OctoMap 1.10](docs/assets/memory.svg)
