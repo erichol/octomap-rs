@@ -34,7 +34,7 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           mkdir -p /ws/src
-          git clone -q --depth 1 -b ros2 https://github.com/OctoMap/octomap_mapping.git /ws/src/octomap_mapping
+          git clone -q --depth 1 -b 2.3.1 https://github.com/OctoMap/octomap_mapping.git /ws/src/octomap_mapping
           cd /ws
           colcon build --base-paths src/octomap_mapping/octomap_server "$GITHUB_WORKSPACE/crates/octomap-cxx" \
             --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
