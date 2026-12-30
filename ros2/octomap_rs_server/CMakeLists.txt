@@ -7,6 +7,11 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 add_compile_options(-Wall -Wextra)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 11
+    AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+  # GCC 11 (Humble) and 12 can skip a rounding from double to float with this optimization
+  add_compile_options(-fno-tree-slp-vectorize)
+endif()
 
 set(DEPENDENCIES
   geometry_msgs message_filters nav_msgs octomap_msgs pcl_conversions pcl_ros rclcpp

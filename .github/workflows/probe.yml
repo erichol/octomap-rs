@@ -34,7 +34,8 @@ jobs:
           git clone -q --depth 1 --branch v1.10.0 https://github.com/OctoMap/octomap.git /tmp/octomap-cpp
           (cmake -S verification/golden-master -B /tmp/gm -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp && cmake --build /tmp/gm -j --target octomap_ref) > /tmp/gm.log 2>&1 &
           cargo build --release -p octomap-cxx 2>&1 | tail -1; wait; tail -2 /tmp/gm.log
-          for f in "-O1" "-O2" "-O3" "-O3 -fno-tree-slp-vectorize"; do (
-            g++-11 $f -std=c++17 -ffp-contract=off -Icrates/octomap-cxx/include -isystem /tmp/octomap-cpp/octomap/include \
-              crates/octomap-cxx/tests/api_parity_test.cpp target/release/liboctomap_cxx.a /tmp/gm/liboctomap_ref.a -lpthread -ldl -lm -o "/tmp/a${f// /}" \
-              && "/tmp/a${f// /}" 2>/dev/null | cut -c1-250 | tail -6 | sed "s/^/API $f: /" ) & done; wait
+          build() { "$1" $2 -std=c++17 -ffp-contract=off -Icrates/octomap-cxx/include -isystem /tmp/octomap-cpp/octomap/include \
+              crates/octomap-cxx/tests/api_parity_test.cpp target/release/liboctomap_cxx.a /tmp/gm/liboctomap_ref.a -lpthread -ldl -lm -o "/tmp/$3"; "/tmp/$3" "/tmp/$3.txt"; }
+          for g in 11 12; do for f in -O1 -O2 -O3; do build g++-$g $f p$g$f & done; done; wait
+          for g in 11 12; do for f in -O1 -O2 -O3; do echo "OURS g++-$g $f: $(wc -l < /tmp/p$g$f.txt) lines, $(diff /tmp/p11-O1.txt /tmp/p$g$f.txt | grep -c '^>') differ"; done; done
+          /tmp/p11-O1 | tail -1 | sed "s/^/API /"

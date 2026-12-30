@@ -92,6 +92,18 @@ jobs:
             -lpthread -ldl -lm -o /tmp/api_parity
           ASAN_OPTIONS=detect_leaks=0 /tmp/api_parity
 
+      # GCC 11 and 12 can skip roundings to float (see detail::to_float)
+      - name: C++ API gives the same results when GCC 12 optimizes
+        run: |
+          for f in -O1 -O3; do
+            g++-12 $f -std=c++17 -ffp-contract=off \
+              -Icrates/octomap-cxx/include -isystem /tmp/octomap-cpp/octomap/include \
+              crates/octomap-cxx/tests/api_parity_test.cpp \
+              target/release/liboctomap_cxx.a verification/golden-master/build/liboctomap_ref.a \
+              -lpthread -ldl -lm -o /tmp/api$f && /tmp/api$f /tmp/api$f.txt &
+          done; wait
+          test -s /tmp/api-O1.txt && cmp /tmp/api-O1.txt /tmp/api-O3.txt
+
       - name: Run 1,000-episode live stateful C++ vs Rust differential fuzzer
         run: cargo run --release --example diff_fuzz -- 1000
 

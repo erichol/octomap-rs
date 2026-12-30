@@ -66,6 +66,18 @@ inline std::size_t currentNumThreads() noexcept {
 inline float logodds(double probability) { return static_cast<float>(std::log(probability / (1 - probability))); }
 inline double probability(double logodds) { return 1. - (1. / (1. + std::exp(logodds))); }
 
+namespace detail {
+/// Rounds to `float`. GCC 11 and 12 can skip this rounding when they vectorize (`-O3`, in GCC 12 also
+/// `-O2`) and the value is used as a `double` again. The empty `asm` forces the value to be stored.
+inline float to_float(double v) noexcept {
+    float f = static_cast<float>(v);
+#if defined(__GNUC__) && !defined(__clang__) && (__GNUC__ == 11 || __GNUC__ == 12)
+    __asm__("" : "+m"(f));
+#endif
+    return f;
+}
+} // namespace detail
+
 /// 3D point/vector type matching `octomap::point3d` / `octomath::Vector3`.
 struct point3d {
     float data[3];
@@ -159,7 +171,7 @@ public:
     explicit Quaternion(const point3d& rpy) noexcept : Quaternion(double(rpy.roll()), double(rpy.pitch()), double(rpy.yaw())) {}
     Quaternion(const point3d& axis, double angle) noexcept {
         const double sa = std::sin(angle / 2), ca = std::cos(angle / 2);
-        data_ = {float(ca), float(axis.x() * sa), float(axis.y() * sa), float(axis.z() * sa)};
+        data_ = {detail::to_float(ca), detail::to_float(axis.x() * sa), detail::to_float(axis.y() * sa), detail::to_float(axis.z() * sa)};
     }
     Quaternion(double roll, double pitch, double yaw) noexcept {
         const double sr = std::sin(roll), sp = std::sin(pitch), sy = std::sin(yaw);
@@ -167,7 +179,7 @@ public:
         const double m[3][3] = {{cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr},
                                 {sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr},
                                 {-sp, cp * sr, cp * cr}};
-        const auto half_root = [](double v) { return float(std::sqrt(std::max(0., v)) / 2.0); };
+        const auto half_root = [](double v) { return detail::to_float(std::sqrt(std::max(0., v)) / 2.0); };
         const auto signed_as = [](float v, double sign) { return sign >= 0 ? std::fabs(v) : -std::fabs(v); };
         data_ = {half_root(1 + m[0][0] + m[1][1] + m[2][2]),
                  signed_as(half_root(1 + m[0][0] - m[1][1] - m[2][2]), m[2][1] - m[1][2]),
@@ -223,8 +235,8 @@ public:
         const double xs = x() * s, ys = y() * s, zs = z() * s;
         const double r00 = 1.0 - (y() * ys + z() * zs), r10 = x() * ys + u() * zs;
         const double r20 = x() * zs - u() * ys, r21 = y() * zs + u() * xs, r22 = 1.0 - (x() * xs + y() * ys);
-        return {float(std::atan2(r21, r22)), float(std::atan2(-r20, std::sqrt(r21 * r21 + r22 * r22))),
-                float(std::atan2(r10, r00))};
+        return {detail::to_float(std::atan2(r21, r22)), detail::to_float(std::atan2(-r20, std::sqrt(r21 * r21 + r22 * r22))),
+                detail::to_float(std::atan2(r10, r00))};
     }
 
 private:
@@ -614,7 +626,7 @@ public:
     }
     point3d keyToCoord(const OcTreeKey& key) const noexcept { return keyToCoord(key, 16); }
     point3d keyToCoord(const OcTreeKey& key, unsigned int depth) const noexcept {
-        return {float(keyToCoord(key[0], depth)), float(keyToCoord(key[1], depth)), float(keyToCoord(key[2], depth))};
+        return {detail::to_float(keyToCoord(key[0], depth)), detail::to_float(keyToCoord(key[1], depth)), detail::to_float(keyToCoord(key[2], depth))};
     }
 
     // ---- Reading voxels ----

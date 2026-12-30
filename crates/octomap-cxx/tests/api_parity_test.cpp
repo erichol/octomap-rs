@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <random>
 #include <sstream>
@@ -419,7 +420,13 @@ Log run() {
     return log;
 }
 
-int main() {
+// With a file name, only writes octomap-rs' own results to it, to compare compilers with each other.
+int main(int argc, char** argv) {
+    if (argc > 1) {
+        std::ofstream out(argv[1]);
+        for (const std::string& line : run<Ours>().lines) out << line << "\n";
+        return out ? 0 : 1;
+    }
     const Log a = run<Upstream>(), b = run<Ours>();
     std::size_t bad = 0;
     std::string section; // "OcTree", "ColorOcTree", ... with its position
