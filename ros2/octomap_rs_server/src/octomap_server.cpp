@@ -421,6 +421,7 @@ void OctomapServer::insertCloudCallback(const PointCloud2::ConstSharedPtr cloud)
         get_logger(),
         "Transform error for ground plane filter: " << ex.what() << ", quitting callback.\n"
           "You need to set the base_frame_id or disable filter_ground.");
+      return;
     }
 
     // transform pointcloud from sensor frame to fixed robot frame

@@ -100,6 +100,7 @@ It has the same node name, parameters, topics and services. A [test](../ros2/oct
 - `projected_map` with `max_depth` below 16 fills large voxels completely; upstream leaves parts of them out.
 - `color_free.a` sets the transparency of free cells; upstream writes it into the red channel.
 - `ground_filter.*` parameters can be changed while running; upstream ignores such changes.
+- With `filter_ground_plane`, a scan without a transform to `base_frame_id` is skipped; upstream inserts it in the wrong place.
 - `filter_speckles` has no effect, as in upstream.
 
 Not included: the color, multilayer, tracking and static servers and `octomap_saver`. Upstream's `octomap_saver` works with this server.

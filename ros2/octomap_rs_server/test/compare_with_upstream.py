@@ -230,7 +230,9 @@ def stop(procs):
 def interface(check):
     """Topics, services and parameters (with descriptions, types and ranges) exist under the same names."""
     node = check.node
-    strip = lambda names, s: sorted((n[len(s) + 2 :], t) for n, t in names if n.startswith(f"/{s}/"))
+    # The TF listener is a hidden node with a random name
+    own = lambda n, s: n.startswith(f"/{s}/") and "transform_listener_impl" not in n
+    strip = lambda names, s: sorted((n[len(s) + 2 :], t) for n, t in names if own(n, s))
     time.sleep(1.0)
     topics, services = node.get_topic_names_and_types(), node.get_service_names_and_types()
     for what, names in [("topics", topics), ("services", services)]:
