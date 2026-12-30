@@ -1,0 +1,40 @@
+name: Compiler probe
+on:
+  push:
+    branches: ["feat/ros-humble"]
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          ls /usr/bin/g++-*
+          cat > /tmp/p.cpp <<'C'
+          #include <cstdio>
+          #include <cstdlib>
+          struct P { float d[3]; constexpr P(float x, float y, float z) noexcept : d{x, y, z} {} };
+          static double coord(unsigned short k, double res) { return (double(int(k) - 32768) + 0.5) * res; }
+          __attribute__((noinline)) void origin(double* o, const unsigned short* k, double res) {
+            P p{float(coord(k[0], res)), float(coord(k[1], res)), float(coord(k[2], res))};
+            o[0] = p.d[0] - res * 0.5;
+            o[1] = p.d[1] - res * 0.5;
+          }
+          int main(int c, char**) {
+            unsigned short k[3] = {(unsigned short)(32768 - 50 - c), (unsigned short)(32768 - 40 - c), 0};
+            double o[2]; origin(o, k, 0.1);
+            volatile double d = -5.05; volatile float f = (float)d;
+            printf("%s %.17g\n", o[0] == f - 0.1 * 0.5 ? "rounded " : "NOT ROUNDED", o[0]);
+          }
+          C
+          for g in 9 10 11 12 13; do command -v g++-$g >/dev/null || continue
+            for f in "-O0" "-O1" "-O2" "-O3" "-O3 -fno-tree-slp-vectorize" "-O3 -fno-tree-vectorize" "-O3 -ffp-contract=off"; do
+              g++-$g -std=c++17 $f /tmp/p.cpp -o /tmp/p && echo "PROBE g++-$g $f: $(/tmp/p)"; done; done
+      - run: |
+          git clone -q --depth 1 --branch v1.10.0 https://github.com/OctoMap/octomap.git /tmp/octomap-cpp
+          (cmake -S verification/golden-master -B /tmp/gm -DOCTOMAP_CPP_DIR=/tmp/octomap-cpp && cmake --build /tmp/gm -j --target octomap_ref) > /tmp/gm.log 2>&1 &
+          cargo build --release -p octomap-cxx 2>&1 | tail -1; wait; tail -2 /tmp/gm.log
+          for f in "-O1" "-O2" "-O3" "-O3 -fno-tree-slp-vectorize"; do (
+            g++-11 $f -std=c++17 -ffp-contract=off -Icrates/octomap-cxx/include -isystem /tmp/octomap-cpp/octomap/include \
+              crates/octomap-cxx/tests/api_parity_test.cpp target/release/liboctomap_cxx.a /tmp/gm/liboctomap_ref.a -lpthread -ldl -lm -o "/tmp/a${f// /}" \
+              && "/tmp/a${f// /}" 2>/dev/null | cut -c1-250 | tail -6 | sed "s/^/API $f: /" ) & done; wait
