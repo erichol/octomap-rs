@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(octomap_rs_server LANGUAGES CXX)
+project(octomap_rs_server LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,7 @@ set(DEPENDENCIES
 
 find_package(ament_cmake REQUIRED)
 find_package(octomap_rs_cxx REQUIRED)
-find_package(PCL REQUIRED)
+find_package(PCL REQUIRED COMPONENTS common filters sample_consensus segmentation)
 foreach(dependency ${DEPENDENCIES})
   find_package(${dependency} REQUIRED)
 endforeach()
