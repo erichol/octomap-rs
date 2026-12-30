@@ -559,7 +559,7 @@ public:
     }
 
     /// Raw `.bt` payload compatible with ROS 2 `octomap_msgs/msg/Octomap.data` (`binary = true`).
-    std::vector<std::uint8_t> toRosMsgBinary() {
+    std::vector<std::uint8_t> toRosMsgBinary() const {
         auto v = inner_->to_ros_msg_binary();
         return std::vector<std::uint8_t>(v.begin(), v.end());
     }

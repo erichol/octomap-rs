@@ -144,7 +144,7 @@ mod ffi {
         fn write_ot_file(self: &OcTreeRs, path: &str) -> Result<()>;
 
         /// Encodes raw binary `.bt` payload compatible with ROS 2 `octomap_msgs/msg/Octomap.data` (`binary = true`).
-        fn to_ros_msg_binary(self: &mut OcTreeRs) -> Vec<u8>;
+        fn to_ros_msg_binary(self: &OcTreeRs) -> Vec<u8>;
 
         /// Encodes raw full-probability `.ot` payload compatible with ROS 2 `octomap_msgs/msg/Octomap.data` (`binary = false`).
         fn to_ros_msg_full(self: &OcTreeRs) -> Vec<u8>;
@@ -649,7 +649,7 @@ impl OcTreeRs {
     }
 
     #[allow(clippy::wrong_self_convention)]
-    fn to_ros_msg_binary(&mut self) -> Vec<u8> {
+    fn to_ros_msg_binary(&self) -> Vec<u8> {
         self.inner.to_ros_msg_binary()
     }
 

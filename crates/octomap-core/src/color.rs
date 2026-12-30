@@ -90,6 +90,12 @@ impl ColorOcTree {
         &self.tree
     }
 
+    /// Mutable access to the occupancy tree, meant for its settings (sensor model, bounding box,
+    /// change detection). Voxels added or removed this way are not reflected in the colors.
+    pub fn octree_mut(&mut self) -> &mut OcTree {
+        &mut self.tree
+    }
+
     #[inline(always)]
     pub const fn resolution(&self) -> f64 {
         self.tree.resolution()

@@ -301,19 +301,20 @@ impl OcTree {
 
     /// Encodes the raw binary `.bt` tree payload (without ASCII header) directly compatible with
     /// ROS 2 `octomap_msgs/msg/Octomap.data` when `binary = true`.
-    pub fn to_ros_msg_binary(&mut self) -> Vec<u8> {
-        self.to_max_likelihood();
-        self.prune();
-        self.to_ros_msg_binary_const()
-    }
-
-    /// Encodes the raw binary `.bt` payload without mutating the tree.
-    pub fn to_ros_msg_binary_const(&self) -> Vec<u8> {
+    ///
+    /// Same bytes as `octomap_msgs::binaryMapToMsg`, and like there, the tree keeps its
+    /// probabilities. For a smaller message, call `to_max_likelihood()` and `prune()` on a copy.
+    pub fn to_ros_msg_binary(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.len() / 2);
         if self.storage.root_exists {
             self.write_bt_node(MortonKey::ROOT, &mut out);
         }
         out
+    }
+
+    /// Same as [`to_ros_msg_binary`](Self::to_ros_msg_binary).
+    pub fn to_ros_msg_binary_const(&self) -> Vec<u8> {
+        self.to_ros_msg_binary()
     }
 
     /// Decodes a ROS 2 `octomap_msgs/msg/Octomap` binary payload (`binary = true`, raw `.bt` body).

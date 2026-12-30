@@ -72,6 +72,12 @@ impl OcTreeStamped {
         &self.tree
     }
 
+    /// Mutable access to the occupancy tree, meant for its settings (sensor model, bounding box,
+    /// change detection). Voxels added or removed this way are not reflected in the timestamps.
+    pub fn octree_mut(&mut self) -> &mut OcTree {
+        &mut self.tree
+    }
+
     #[inline]
     pub fn len(&self) -> usize {
         self.tree.len()

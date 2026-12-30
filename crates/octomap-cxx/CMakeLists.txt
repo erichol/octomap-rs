@@ -51,7 +51,5 @@ if(ament_cmake_FOUND)
 
     install(FILES "${OCTOMAP_RS_STATIC_LIB}" DESTINATION lib)
     install(DIRECTORY include/ DESTINATION include)
-    ament_export_include_directories(include)
-    ament_export_libraries(octomap_cxx)
-    ament_package()
+    ament_package(CONFIG_EXTRAS cmake/octomap_rs_cxx-extras.cmake)
 endif()

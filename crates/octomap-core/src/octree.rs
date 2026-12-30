@@ -569,6 +569,52 @@ impl OcTree {
         points.iter().map(|&p| self.search(p)).collect()
     }
 
+    /// Collects the leaves of the tree cut off at `max_depth` as `(key, depth, node)`, in no
+    /// particular order. Nodes at `max_depth` that have children carry their highest child value.
+    ///
+    /// Mirrors upstream `begin_leafs(maxDepth)`; keys are the center keys of `it.getKey()`.
+    /// `bounds` restricts the result to nodes overlapping an inclusive key box.
+    pub fn leaves_at_depth(
+        &self,
+        max_depth: u8,
+        bounds: Option<(OcTreeKey, OcTreeKey)>,
+    ) -> Vec<(OcTreeKey, u8, VoxelNode)> {
+        let max_depth = if max_depth == 0 {
+            TREE_DEPTH
+        } else {
+            max_depth.min(TREE_DEPTH)
+        };
+        let (lo, hi) = bounds.unwrap_or((
+            OcTreeKey::new(0, 0, 0),
+            OcTreeKey::new(u16::MAX, u16::MAX, u16::MAX),
+        ));
+        if max_depth == TREE_DEPTH {
+            let map = |(mk, node): (MortonKey, VoxelNode)| (mk.to_key(), mk.depth(), node);
+            return match bounds {
+                None => self.iter_leaves().map(map).collect(),
+                Some(_) => self.iter_leaves_bbx_keys(lo, hi).map(map).collect(),
+            };
+        }
+        let mut seen: HashSet<MortonKey, FxBuildHasher> = HashSet::with_hasher(FxBuildHasher);
+        // A coarse node can overlap the box although none of its leaves do.
+        let span = (1u32 << (TREE_DEPTH - max_depth)) as u16 - 1;
+        let grow =
+            |k: OcTreeKey, up: bool| OcTreeKey(k.0.map(|v| if up { v | span } else { v & !span }));
+        self.iter_leaves_bbx_keys(grow(lo, false), grow(hi, true))
+            .filter_map(|(mk, node)| {
+                if mk.depth() <= max_depth {
+                    return Some((mk.to_key(), mk.depth(), node));
+                }
+                let top = mk.ancestor_at_depth(max_depth);
+                if !seen.insert(top) {
+                    return None;
+                }
+                let key = top.to_key();
+                Some((key, max_depth, self.search_key(key, max_depth)?))
+            })
+            .collect()
+    }
+
     pub fn get_metric_bounds(&self) -> Option<(Vec3A, Vec3A)> {
         let mut min = Vec3A::splat(f32::MAX);
         let mut max = Vec3A::splat(f32::MIN);
@@ -1236,6 +1282,34 @@ impl OcTree {
         );
     }
 
+    /// Inserts one scan with the rules of the ROS `octomap_server` (`OctomapServer::insertScan`).
+    ///
+    /// Differences to [`insert_point_cloud`](Self::insert_point_cloud):
+    /// - rays to `ground` points only clear space; the end point is never marked occupied,
+    /// - for points beyond `max_range`, the voxel at `max_range` is marked free as well.
+    ///
+    /// A voxel hit by any point of the scan stays occupied, whichever rays pass through it.
+    pub fn insert_scan(
+        &mut self,
+        ground: &[Vec3A],
+        points: &[Vec3A],
+        sensor_origin: Vec3A,
+        max_range: f64,
+    ) {
+        if ground.is_empty() && points.is_empty() {
+            return;
+        }
+        let parts = [(ground, RayMode::Ground), (points, RayMode::Server)];
+        #[cfg(feature = "rayon")]
+        if ground.len() + points.len() >= RAYON_PARALLEL_THRESHOLD
+            && rayon::current_num_threads() > 1
+        {
+            self.insert_parts_parallel(&parts, sensor_origin, None, max_range, false);
+            return;
+        }
+        self.insert_parts_single_thread(&parts, sensor_origin, None, max_range, false);
+    }
+
     /// Forces single-threaded point-cloud insertion (for fair 1-core vs C++ benchmarks).
     pub fn insert_point_cloud_single_thread(
         &mut self,
@@ -1283,7 +1357,24 @@ impl OcTree {
         } else {
             (points, transform)
         };
+        let parts = [(scan_points, RayMode::Library)];
+        self.insert_parts_single_thread(
+            &parts,
+            sensor_origin,
+            active_transform,
+            max_range,
+            lazy_eval,
+        );
+    }
 
+    fn insert_parts_single_thread(
+        &mut self,
+        parts: &[(&[Vec3A], RayMode)],
+        sensor_origin: Vec3A,
+        active_transform: Option<Mat4>,
+        max_range: f64,
+        lazy_eval: bool,
+    ) {
         self.clear_shard_buckets();
 
         let grid = self.grid;
@@ -1306,7 +1397,10 @@ impl OcTree {
         let mut radix_scratch = Vec::new();
         let mut l1_free_seen = alloc::boxed::Box::new([0u64; L1_FILTER_LEN]);
 
-        for chunk in scan_points.chunks(CHUNK) {
+        let chunks = parts
+            .iter()
+            .flat_map(|&(pts, mode)| pts.chunks(CHUNK).map(move |c| (c, mode)));
+        for (chunk, mode) in chunks {
             chunk_free.clear();
             chunk_hits.clear();
             trace_point_slice(
@@ -1316,6 +1410,7 @@ impl OcTree {
                 active_transform,
                 max_range,
                 bbx,
+                mode,
                 &mut l1_free_seen,
                 &mut chunk_free,
                 &mut chunk_hits,
@@ -1369,7 +1464,25 @@ impl OcTree {
         } else {
             (points, transform)
         };
+        let parts = [(scan_points, RayMode::Library)];
+        self.insert_parts_parallel(
+            &parts,
+            sensor_origin,
+            active_transform,
+            max_range,
+            lazy_eval,
+        );
+    }
 
+    #[cfg(feature = "rayon")]
+    fn insert_parts_parallel(
+        &mut self,
+        parts: &[(&[Vec3A], RayMode)],
+        sensor_origin: Vec3A,
+        active_transform: Option<Mat4>,
+        max_range: f64,
+        lazy_eval: bool,
+    ) {
         self.clear_shard_buckets();
 
         let grid = self.grid;
@@ -1385,15 +1498,20 @@ impl OcTree {
         };
 
         let num_threads = rayon::current_num_threads().max(1);
-        let chunk_size = (scan_points.len() / (num_threads * 4)).clamp(128, 2048);
+        let total: usize = parts.iter().map(|(pts, _)| pts.len()).sum();
+        let chunk_size = (total / (num_threads * 4)).clamp(128, 2048);
+        let work: Vec<(&[Vec3A], RayMode)> = parts
+            .iter()
+            .flat_map(|&(pts, mode)| pts.chunks(chunk_size).map(move |c| (c, mode)))
+            .collect();
 
         // Phase 1: Parallel dilated-Morton DDA + per-thread 32 KB L1 dedup filter +
         // L3-cache radix dedup + in-worker 64-shard partition (zero serial scatter!).
-        let chunks: Vec<PartitionedChunk> = scan_points
-            .par_chunks(chunk_size)
+        let chunks: Vec<PartitionedChunk> = work
+            .par_iter()
             .map_init(
                 || alloc::boxed::Box::new([0u64; L1_FILTER_LEN]),
-                |l1_free_seen, chunk| {
+                |l1_free_seen, &(chunk, mode)| {
                     let mut local_free = Vec::with_capacity(chunk.len() * 16);
                     let mut local_hits = Vec::with_capacity(chunk.len());
                     let mut scratch = Vec::new();
@@ -1404,6 +1522,7 @@ impl OcTree {
                         active_transform,
                         max_range,
                         bbx,
+                        mode,
                         l1_free_seen,
                         &mut local_free,
                         &mut local_hits,
@@ -1458,6 +1577,17 @@ impl OcTree {
     }
 }
 
+/// How the points of a scan are turned into free and occupied voxels.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum RayMode {
+    /// `OccupancyOcTreeBase::computeUpdate`
+    Library,
+    /// `octomap_server`: like `Library`, but the clipped end voxel is marked free too
+    Server,
+    /// `octomap_server` ground points: rays only clear space
+    Ground,
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn trace_point_slice(
@@ -1467,6 +1597,7 @@ fn trace_point_slice(
     transform: Option<Mat4>,
     max_range: f64,
     bbx: Option<(Vec3A, Vec3A, OcTreeKey, OcTreeKey)>,
+    mode: RayMode,
     l1_free_seen: &mut [u64; L1_FILTER_LEN],
     free_out: &mut Vec<MortonKey>,
     hit_out: &mut Vec<MortonKey>,
@@ -1485,12 +1616,16 @@ fn trace_point_slice(
         let dist = libm::sqrt(norm_sq_f32 as f64);
         let exceeds_max = use_max_range && dist > max_range;
 
-        match bbx {
+        // `octomap_server` ignores bounding-box limits
+        match bbx.filter(|_| mode == RayMode::Library) {
             None => {
                 if !exceeds_max {
                     trace_ray_morton_with(grid, sensor_origin, p, |mk| {
                         push_l1_dedup(free_out, l1_free_seen, mk);
                     });
+                    if mode == RayMode::Ground {
+                        continue;
+                    }
                     if let Some(k) = grid.coord_to_key_checked(p) {
                         hit_out.push(MortonKey::from_key(k));
                     }
@@ -1501,9 +1636,14 @@ fn trace_point_slice(
                         diff
                     };
                     let new_end = sensor_origin + dir * (max_range as f32);
-                    trace_ray_morton_with(grid, sensor_origin, new_end, |mk| {
+                    let traced = trace_ray_morton_with(grid, sensor_origin, new_end, |mk| {
                         push_l1_dedup(free_out, l1_free_seen, mk);
                     });
+                    if traced && mode == RayMode::Server {
+                        if let Some(k) = grid.coord_to_key_checked(new_end) {
+                            push_l1_dedup(free_out, l1_free_seen, MortonKey::from_key(k));
+                        }
+                    }
                 }
             }
             Some((bbx_min, bbx_max, bbx_min_key, bbx_max_key)) => {

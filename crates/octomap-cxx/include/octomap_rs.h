@@ -960,7 +960,7 @@ struct OcTreeRs final : public ::rust::Opaque {
   void write_ot_file(::rust::Str path) const;
 
   // Encodes raw binary `.bt` payload compatible with ROS 2 `octomap_msgs/msg/Octomap.data` (`binary = true`).
-  ::rust::Vec<::std::uint8_t> to_ros_msg_binary() noexcept;
+  ::rust::Vec<::std::uint8_t> to_ros_msg_binary() const noexcept;
 
   // Encodes raw full-probability `.ot` payload compatible with ROS 2 `octomap_msgs/msg/Octomap.data` (`binary = false`).
   ::rust::Vec<::std::uint8_t> to_ros_msg_full() const noexcept;
