@@ -4,7 +4,9 @@
 
 **Drop-in if your programs exchange maps as `.bt`/`.ot` files or `octomap_msgs`:** the data is the same as from C++ [OctoMap 1.10](https://github.com/OctoMap/octomap). In C++ code, expect small edits; for libraries that need a real `octomap::OcTree`, there is a lossless converter. Usable from C++/ROS 2, Python and Rust. It reads and writes byte-identical `.bt`/`.ot` files, and CI checks this against upstream C++ on every commit.
 
-![octomap-rs vs C++ OctoMap on ETH Zurich RSL GrandTour ANYmal D](docs/assets/demo_side_by_side.gif)
+![Race on one core each: octomap-rs builds the map from 200 robot scans in 10.5 s, C++ OctoMap in 63.2 s](docs/assets/demo_side_by_side.gif)
+
+*Fair race, one core each: the same 200 real robot scans take `octomap-rs` 10.5 s and C++ OctoMap 63.2 s. Replayed 11× faster than real time.*
 
 **Real robot data** (ETH Zurich RSL GrandTour, ANYmal D, 200 Livox scans at 10 Hz, 5 cm): C++ OctoMap needs **316 ms per scan** and `octomap-rs` takes **53 ms on one core** and **11 ms on eight**, with **61–64% less RAM**. In a simulated 10 Hz subscriber with a one-scan queue, based on these insertion times, C++ drops **68%** of scans at 5 cm and `octomap-rs` drops none. The 68% applies only at 5 cm: at 10 cm, C++ drops 15%. Both build the same map: 32,875,848 nodes.
 
