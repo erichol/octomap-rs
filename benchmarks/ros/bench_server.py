@@ -173,6 +173,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--server", action="append", required=True, help="name=executable[@threads]")
     ap.add_argument("--scenes", nargs="+", default=["building_5cm", "outdoor_10cm"])
+    ap.add_argument("--configs", nargs="+", default=["binary only", "3 topics", "defaults"])
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--out", type=Path, default=Path("ros_bench.json"))
     args = ap.parse_args()
@@ -197,6 +198,8 @@ def main() -> None:
         print("| Config | Server | Insert | Publish | Callback total | Round trip | CPU per scan | Peak RAM |")
         print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
         for config, (topics, params) in configs.items():
+            if config not in args.configs:
+                continue
             runs = {n: [] for n in servers}
             for _ in range(args.rounds):
                 for name, (exe, threads) in servers.items():
