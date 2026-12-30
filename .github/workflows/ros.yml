@@ -1,0 +1,52 @@
+name: ROS 2
+
+on:
+  push:
+    branches: ["feat/ros-**"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  server-benchmark:
+    name: Server speed test (Jazzy, x86-64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ros:jazzy
+      options: --shm-size=2g
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install upstream octomap_server and tools
+        run: |
+          apt-get update
+          apt-get install -y curl python3-pip python3-numpy ros-jazzy-octomap-server ros-jazzy-octomap-msgs \
+            ros-jazzy-tf2-ros ros-jazzy-nav-msgs ros-jazzy-sensor-msgs ros-jazzy-pcl-ros
+          pip install --break-system-packages octomap-rs==0.1.2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build upstream octomap_server from source (-O3) and octomap_rs_server
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          mkdir -p /ws/src
+          git clone -q --depth 1 -b ros2 https://github.com/OctoMap/octomap_mapping.git /ws/src/octomap_mapping
+          cd /ws
+          colcon build --base-paths src/octomap_mapping/octomap_server "$GITHUB_WORKSPACE/crates/octomap-cxx" \
+            --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Run
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source /ws/install/setup.bash
+          lscpu | grep -E "Model name|^CPU\(s\)"
+          python3 benchmarks/ros/bench_server.py \
+            --server "octomap_server (apt)=/opt/ros/jazzy/lib/octomap_server/octomap_server_node" \
+            --server "octomap_server (source, -O3)=/ws/install/octomap_server/lib/octomap_server/octomap_server_node" \
+            --server "octomap_rs_server, 1 core=/ws/install/octomap_rs_cxx/lib/octomap_rs_cxx/octomap_rs_server@1" \
+            --server "octomap_rs_server, 4 cores=/ws/install/octomap_rs_cxx/lib/octomap_rs_cxx/octomap_rs_server@4" \
+            --out ros_bench.json | tee ros_bench.md
+          cat ros_bench.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ros-bench
+          path: ros_bench.*

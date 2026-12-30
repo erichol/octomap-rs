@@ -19,6 +19,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -56,6 +57,7 @@ public:
 
 private:
     void onCloud(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
+        const auto start = std::chrono::steady_clock::now();
         // Lookup sensor pose in map frame (falls back to identity if already in frame_id_)
         double tx = 0.0, ty = 0.0, tz = 0.0;
         double qx = 0.0, qy = 0.0, qz = 0.0, qw = 1.0;
@@ -107,6 +109,12 @@ private:
             static_cast<float>(tx), static_cast<float>(ty), static_cast<float>(tz));
         tree_->insertPointCloud(cloud_, origin, max_range_, false, false);
 
+        // Same wording as upstream octomap_server, so one parser reads both logs
+        const auto inserted = std::chrono::steady_clock::now();
+        RCLCPP_DEBUG(
+            this->get_logger(), "Pointcloud insertion in OctomapServer done (0+%zu pts (ground/nonground), %f sec)",
+            cloud_.size(), std::chrono::duration<double>(inserted - start).count());
+
         // Publish binary OctoMap message (zero-copy compatible with MoveIt 2 & RViz2)
         if (pub_binary_->get_subscription_count() > 0) {
             octomap_msgs::msg::Octomap out;
@@ -151,6 +159,9 @@ private:
             grid_msg.data = std::move(g.data);
             pub_grid2d_->publish(grid_msg);
         }
+        RCLCPP_DEBUG(
+            this->get_logger(), "Map publishing in OctomapServer took %f sec",
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - inserted).count());
     }
 
     double resolution_;
