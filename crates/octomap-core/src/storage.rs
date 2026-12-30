@@ -22,6 +22,13 @@ use crate::morton::MortonKey;
 use crate::radix::radix_sort_and_dedup;
 
 /// Flat hash map keyed by 64-bit Morton codes using `FxBuildHasher`.
+/// Subtrees left out while writing, with their position in the output.
+pub(crate) type SplitList<N> = Vec<(usize, N)>;
+
+/// Smaller maps are written on one thread.
+#[cfg(feature = "rayon")]
+const PARALLEL_WRITE_NODES: usize = 50_000;
+
 pub type MortonMap<V> = HashMap<MortonKey, V, FxBuildHasher>;
 
 /// Flat hash set of 64-bit Morton codes using `FxBuildHasher`.
@@ -2411,6 +2418,40 @@ impl MortonStorage {
 
     /// Returns the conservative occupied/free bounding box in integer key coordinates, if initialized.
     #[inline(always)]
+    /// Serializes the tree depth-first. `write` handles one subtree; given a [`SplitList`], it only
+    /// lists the subtrees at `SHARD_DEPTH`, which are then written in parallel and joined in order.
+    pub(crate) fn write_nodes<N: Copy + Send + Sync>(
+        &self,
+        root: N,
+        out: &mut Vec<u8>,
+        write: impl Fn(N, &mut Vec<u8>, Option<&mut SplitList<N>>) + Sync,
+    ) {
+        #[cfg(feature = "rayon")]
+        if self.len() > PARALLEL_WRITE_NODES && rayon::current_num_threads() > 1 {
+            let mut split = SplitList::new();
+            let mut head = Vec::new();
+            write(root, &mut head, Some(&mut split));
+            let parts: Vec<Vec<u8>> = split
+                .par_iter()
+                .map(|&(_, node)| {
+                    let mut part = Vec::new();
+                    write(node, &mut part, None);
+                    part
+                })
+                .collect();
+            out.reserve_exact(head.len() + parts.iter().map(Vec::len).sum::<usize>());
+            let mut done = 0;
+            for (&(position, _), part) in split.iter().zip(parts) {
+                out.extend_from_slice(&head[done..position]);
+                out.extend_from_slice(&part);
+                done = position;
+            }
+            out.extend_from_slice(&head[done..]);
+            return;
+        }
+        write(root, out, None);
+    }
+
     pub(crate) fn bbox_keys(&self) -> Option<(OcTreeKey, OcTreeKey)> {
         if self.has_bbox {
             Some((self.min_key, self.max_key))

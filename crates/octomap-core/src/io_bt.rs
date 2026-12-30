@@ -13,7 +13,7 @@ use core::fmt;
 use crate::key::TREE_DEPTH;
 use crate::morton::MortonKey;
 use crate::octree::OcTree;
-use crate::storage::{shard_id_for_key, OctetBlock, SHARD_DEPTH};
+use crate::storage::{shard_id_for_key, OctetBlock, SplitList, SHARD_DEPTH};
 
 /// Exact upstream `.bt` file header magic line.
 pub const BT_FILE_HEADER: &str = "# Octomap OcTree binary file";
@@ -98,14 +98,28 @@ impl OcTree {
         out.extend_from_slice(header.as_bytes());
 
         if self.storage.root_exists {
-            self.write_bt_node(MortonKey::ROOT, &mut out);
+            self.storage
+                .write_nodes(MortonKey::ROOT, &mut out, |key, out, split| {
+                    self.write_bt_node(key, out, split);
+                });
         }
 
         out
     }
 
     /// Single-lookup `OctetBlock` preorder encoder (zero child hash lookups!).
-    fn write_bt_node(&self, key: MortonKey, out: &mut Vec<u8>) {
+    fn write_bt_node(
+        &self,
+        key: MortonKey,
+        out: &mut Vec<u8>,
+        mut split: Option<&mut SplitList<MortonKey>>,
+    ) {
+        if key.depth() == SHARD_DEPTH {
+            if let Some(split) = split {
+                split.push((out.len(), key));
+                return;
+            }
+        }
         let Some(blk) = self.storage.get_block(key) else {
             out.push(0);
             out.push(0);
@@ -155,7 +169,7 @@ impl OcTree {
         while m != 0 {
             let i = m.trailing_zeros() as u8;
             m &= m - 1;
-            self.write_bt_node(key.child(i), out);
+            self.write_bt_node(key.child(i), out, split.as_deref_mut());
         }
     }
 
@@ -307,7 +321,10 @@ impl OcTree {
     pub fn to_ros_msg_binary(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.len() / 2);
         if self.storage.root_exists {
-            self.write_bt_node(MortonKey::ROOT, &mut out);
+            self.storage
+                .write_nodes(MortonKey::ROOT, &mut out, |key, out, split| {
+                    self.write_bt_node(key, out, split);
+                });
         }
         out
     }

@@ -12,7 +12,7 @@ use core::fmt;
 use crate::key::TREE_DEPTH;
 use crate::morton::MortonKey;
 use crate::octree::OcTree;
-use crate::storage::{shard_id_for_key, OctetBlock, SHARD_DEPTH};
+use crate::storage::{shard_id_for_key, OctetBlock, SplitList, SHARD_DEPTH};
 
 /// Exact upstream `.ot` full-tree file header magic line.
 pub const OT_FILE_HEADER: &str = "# Octomap OcTree file";
@@ -200,13 +200,29 @@ impl OcTree {
         out.extend_from_slice(header.as_bytes());
 
         if self.storage.root_exists {
-            self.write_ot_node(MortonKey::ROOT, self.storage.root_log_odds, &mut out);
+            let root = (MortonKey::ROOT, self.storage.root_log_odds);
+            self.storage
+                .write_nodes(root, &mut out, |(key, log_odds), out, split| {
+                    self.write_ot_node(key, log_odds, out, split);
+                });
         }
 
         out
     }
 
-    fn write_ot_node(&self, key: MortonKey, log_odds: f32, out: &mut Vec<u8>) {
+    fn write_ot_node(
+        &self,
+        key: MortonKey,
+        log_odds: f32,
+        out: &mut Vec<u8>,
+        mut split: Option<&mut SplitList<(MortonKey, f32)>>,
+    ) {
+        if key.depth() == SHARD_DEPTH {
+            if let Some(split) = split {
+                split.push((out.len(), (key, log_odds)));
+                return;
+            }
+        }
         out.extend_from_slice(&log_odds.to_le_bytes());
 
         let Some(blk) = self.storage.get_block(key) else {
@@ -222,7 +238,7 @@ impl OcTree {
             m &= m - 1;
             let child_lo = blk.log_odds[i as usize];
             if blk.is_internal(i) {
-                self.write_ot_node(key.child(i), child_lo, out);
+                self.write_ot_node(key.child(i), child_lo, out, split.as_deref_mut());
             } else {
                 // Leaf child: emit directly from OctetBlock with ZERO extra hash lookups!
                 out.extend_from_slice(&child_lo.to_le_bytes());
@@ -330,7 +346,11 @@ impl OcTree {
     pub fn to_ros_msg_full(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.len() * 5);
         if self.storage.root_exists {
-            self.write_ot_node(MortonKey::ROOT, self.storage.root_log_odds, &mut out);
+            let root = (MortonKey::ROOT, self.storage.root_log_odds);
+            self.storage
+                .write_nodes(root, &mut out, |(key, log_odds), out, split| {
+                    self.write_ot_node(key, log_odds, out, split);
+                });
         }
         out
     }

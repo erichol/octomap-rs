@@ -585,43 +585,43 @@ impl OcTree {
 
     /// Metric bounds of all leaves in double precision, computed like upstream `getMetricMin/Max`.
     pub fn metric_bounds_f64(&self) -> Option<([f64; 3], [f64; 3])> {
-        let mut min = [f64::MAX; 3];
-        let mut max = [f64::MIN; 3];
-        let mut any = false;
-        let mut add = |mk: MortonKey| {
-            let depth = mk.depth();
-            let half = self.grid.node_size(depth) / 2.0;
-            let key = mk.to_key();
-            for i in 0..3 {
-                let c = self.grid.key_to_coord_axis_at_depth(key.0[i], depth);
-                min[i] = min[i].min(c - half);
-                max[i] = max[i].max((c - half) + self.grid.node_size(depth));
-            }
-            any = true;
-        };
-        // Leaves at the edge of the key bounds decide the result, so only those need a visit.
-        if let Some((lo, hi)) = self.storage.bbox_keys() {
-            let mut touched = [false; 6];
-            for axis in 0..3 {
-                for (side, v) in [lo.0[axis], hi.0[axis]].into_iter().enumerate() {
+        let (lo, hi) = self.storage.bbox_keys()?;
+        let (mut min, mut max) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for axis in 0..3 {
+            for upper in [false, true] {
+                // The key bounds contain every leaf, so the outermost leaves are the first ones
+                // found going inwards. The bounds are tight unless voxels were deleted.
+                let mut reach = 1u16;
+                loop {
                     let (mut a, mut b) = (lo, hi);
-                    a.0[axis] = v;
-                    b.0[axis] = v;
-                    for (mk, _) in self.storage.iter_leaves_bbx_keys(a, b) {
-                        add(mk);
-                        touched[2 * axis + side] = true;
+                    if upper {
+                        a.0[axis] = a.0[axis].max(hi.0[axis].saturating_sub(reach));
+                    } else {
+                        b.0[axis] = b.0[axis].min(lo.0[axis].saturating_add(reach));
                     }
+                    let mut found = false;
+                    for (mk, _) in self.storage.iter_leaves_bbx_keys(a, b) {
+                        let (depth, key) = (mk.depth(), mk.to_key().0[axis]);
+                        let size = self.grid.node_size(depth);
+                        let low = self.grid.key_to_coord_axis_at_depth(key, depth) - size / 2.0;
+                        if upper {
+                            max[axis] = max[axis].max(low + size);
+                        } else {
+                            min[axis] = min[axis].min(low);
+                        }
+                        found = true;
+                    }
+                    if found {
+                        break;
+                    }
+                    if (a, b) == (lo, hi) {
+                        return None;
+                    }
+                    reach = reach.saturating_mul(8);
                 }
             }
-            if touched == [true; 6] {
-                return Some((min, max));
-            }
         }
-        // The key bounds can be too large after deletions
-        for (mk, _) in self.storage.iter_leaves() {
-            add(mk);
-        }
-        any.then_some((min, max))
+        Some((min, max))
     }
 
     /// Copies sensor model and occupancy threshold from another tree, bit for bit.
